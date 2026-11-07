@@ -68,7 +68,7 @@ Keep each step to a single function.
 - Anything else is read by the agent as guidance
 
 # 🧑‍💻 Contributing
-Tests, repository layout and how to record the demo: [CONTRIBUTING.md](CONTRIBUTING.md).
+Bug reports, feature requests and questions are welcome as [issues](https://github.com/kyu08/seatmate/issues). Pull requests from outside contributors are not accepted. See [CONTRIBUTING.md](CONTRIBUTING.md) for why, and for what to include in a bug report.
 
 # 📄 License
 [MIT](LICENSE)

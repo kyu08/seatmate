@@ -1,11 +1,21 @@
 # Contributing
+Thank you for your interest in seatmate.
 
-## Contents
-- [Tests](#tests)
-- [Layout](#layout)
-- [Adding a multiplexer, picker or editor](#adding-a-multiplexer-picker-or-editor)
-- [Recording the demo](#recording-the-demo)
+Bug reports, feature requests, and questions are welcome. Please open an [issue](https://github.com/kyu08/seatmate/issues).
+Pull requests from outside contributors are not accepted. If you have a fix or an idea, please describe it in an issue instead.
+AI tools have made it easier to create and submit malicious pull requests. This does not mean that every external pull request is malicious, but determining whether one contains malicious changes takes significant time and effort. As maintainers, we have chosen not to take on that review burden, so we do not accept external pull requests. We appreciate your willingness to contribute and hope you understand this decision.
 
+When reporting a bug, please include:
+
+- Neovim version (`nvim --version`)
+- tmux version (`tmux -V`)
+- Your coding agent and its version (e.g. `claude --version`, `codex --version`)
+- OS (e.g. `uname -a`, or `sw_vers` on macOS)
+- bash version (`bash --version`)
+- The picker plugin you use (telescope / fzf-lua / snacks.picker / mini.pick / none)
+- The error message or `seatmate-nv state` output, if any
+
+# Development (for maintainers)
 ## Tests
 ```sh
 tests/setup.sh            # clone picker plugins into .test-plugins/
@@ -26,7 +36,7 @@ tests/run.sh none         # or telescope, fzf-lua, snacks
 ## Adding a multiplexer, picker or editor
 - Multiplexer: copy `scripts/mux/tmux.sh`, implement the same functions, add detection to `load_mux` in `seatmate-nv`, and write `references/mux/<name>.md`
 - Picker: add its filetypes and module to the tables at the top of `guide.lua`, its selection to `picker_selection`, and its commands to `references/pickers.md`
-- Editor: not designed yet. Open an issue first
+- Editor: not designed yet
 
 ## Recording the demo
 The README GIF should show a real agent next to the editor:
