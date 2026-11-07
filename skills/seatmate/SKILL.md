@@ -25,7 +25,7 @@ Run `seatmate-nv help` for the full list. The ones used most:
 - `seatmate-nv jump '<pattern>' ['<word>']`: `/pattern<CR>`, then `w` until the word under the cursor is `<word>`, then `zz`. Put `\zs` before the target to land on it directly: `seatmate-nv jump 'Usecase\.\zsRun(' 'Run'`
 - `seatmate-nv annotate '<from>-<to>' '<line>:<note>'...`: clears the previous step's annotations, scrolls the view so the lines are visible (the cursor stays where it is, so a following `go` still jumps from the same word), marks the ranges with a bracket in the sign column, adds end-of-line notes, prints the state
 - `seatmate-nv keys '<keys>'` / `seatmate-nv type '<text>'`: send keys in Vim notation / type text literally, one character at a time
-- `seatmate-nv state`: file, line, word under cursor, visible lines, mode, open picker, LSP clients
+- `seatmate-nv state`: file, line, word under cursor, visible lines, mode, open picker, LSP clients, and `floats` (text of notification and other non-picker floats)
 - `seatmate-nv screen`: what the pane shows (picker candidates, hover contents, error messages)
 - `seatmate-nv wait '<cond>'`: `picker`, `no-picker`, `float`, `lsp`, `file:<substr>`, `line:<n>`, `cword:<word>`
 - `seatmate-nv map '<title>' <step> '<step 1>' '<step 2>'... -- '<callee>'...`: show or update the route map (see "Route map")
@@ -84,6 +84,7 @@ Move the way the user would, using the keys from the action table. Never set the
   - implementations: show the concrete type behind an interface the code calls
   - definition: follow a call one level down when the explanation depends on what it does
 - Back to where we were: `seatmate-nv go '<C-o>'`
+- After a move, read `floats` in the printed state. It holds the text of notifications and other floats the user can see (noice, nvim-notify, LSP errors), e.g. a warning shown even though the jump worked. Mention anything relevant, since the user saw it too; these floats often disappear after a few seconds
 - When something fails (`seatmate-nv state` or `seatmate-nv screen` shows something unexpected): `seatmate-nv reset` and retry. After two failures, tell the user what is happening and take another route
 
 ## Action table

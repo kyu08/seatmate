@@ -101,6 +101,36 @@ local function any_float()
 	return false
 end
 
+-- Text of the floats other than pickers and the route map: notifications (noice, nvim-notify, snacks.notifier),
+-- hover, LSP errors. The user sees them, so the agent should too: a jump can succeed and still show a warning.
+-- While a picker is open its preview and prompt are floats too; those are left to `seatmate-nv screen`.
+local function float_texts()
+	if open_picker() then
+		return {}
+	end
+	local out = {}
+	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		if is_float(win) and not is_map_win(win) then
+			local buf = vim.api.nvim_win_get_buf(win)
+			local parts = {}
+			for _, l in ipairs(vim.api.nvim_buf_get_lines(buf, 0, 20, false)) do
+				l = vim.trim(l)
+				if l ~= "" then
+					table.insert(parts, l)
+				end
+			end
+			local text = table.concat(parts, " / ")
+			if text ~= "" then
+				if #text > 200 then
+					text = text:sub(1, 200) .. "…"
+				end
+				table.insert(out, { filetype = vim.bo[buf].filetype, text = text })
+			end
+		end
+	end
+	return out
+end
+
 -- The last non-floating window. Points at the code window even while a picker or hover is open.
 local function code_win()
 	local cur = vim.api.nvim_get_current_win()
@@ -161,6 +191,10 @@ function M.state()
 		filetype = vim.bo[buf].filetype,
 		picker = open_picker() or vim.NIL,
 		float = any_float(),
+		floats = (function()
+			local t = float_texts()
+			return #t > 0 and t or vim.NIL
+		end)(),
 		map = map_state().items and {
 			step = map_state().current,
 			corner = map_state().corner or "top",
