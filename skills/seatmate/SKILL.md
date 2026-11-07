@@ -34,18 +34,20 @@ Run `seatmate-nv help` for the full list. The ones used most:
 `go`, `jump` and `annotate` each replace 3–6 separate calls. Prefer them: every call is a pause the user sits through.
 
 ## Setup
+Talk to the user early. Building the action table for the first time takes several calls, so post the route before it, not after.
+
 1. `seatmate-nv connect`
    - Exit 2 means several panes run nvim. Pane numbers are on screen for 5 seconds; ask the user which one, then `seatmate-nv connect '<pane id>'`
    - No nvim found: ask the user to open nvim in a pane next to this agent, then stop
-2. `seatmate-nv actions`. It prints this user's action table (which key does what), cached per keymap set, and then the user's instructions file, or `instructions: none (<path>)` when there is none
-   - `MISSING`: run `seatmate-nv keymaps`, build the table described in "Action table" below, save it with `seatmate-nv actions-save '<table>'`. This only happens again when the user's keymaps change
+2. `seatmate-nv state`. If `modified` is true, the user has unsaved edits in that buffer: ask before navigating away
+3. Plan the route with your own tools (reading files, search, LSP, `git diff`) before touching nvim. Exploring in nvim makes the screen wander and the user loses track
+4. Post the route as a numbered list, e.g. "1. handler → 2. usecase → 3. domain service → 4. repository → 5. DB implementation"
+5. `seatmate-nv actions`. It prints this user's action table (which key does what), cached per keymap set, and then the user's instructions file, or `instructions: none (<path>)` when there is none
+   - `MISSING`: first tell the user in one line, e.g. "Reading your keymaps once so I can use your own keys; this is cached afterwards". Then run `seatmate-nv keymaps`, build the table described in "Action table" below, and save it with `seatmate-nv actions-save '<table>'`. This only happens again when the user's keymaps change
    - User instructions: see "User instructions" below
-3. `seatmate-nv state`. If `modified` is true, the user has unsaved edits in that buffer: ask before navigating away
-4. Plan the route with your own tools (reading files, search, LSP, `git diff`) before touching nvim. Exploring in nvim makes the screen wander and the user loses track
-5. Post the route as a numbered list, e.g. "1. handler → 2. usecase → 3. domain service → 4. repository → 5. DB implementation"
-6. Show the same route in nvim with `seatmate-nv map` (see "Route map")
+6. Show the route in nvim with `seatmate-nv map` (see "Route map")
 
-In a planning or read-only mode (e.g. Claude Code's plan mode), do steps 4–5 only and put the route in the plan; sending keys to nvim is not read-only. Start from step 1 after approval.
+In a planning or read-only mode (e.g. Claude Code's plan mode), do steps 1–5 and put the route in the plan. These subcommands do not move or draw anything on the user's screen, so they are fine before approval: `connect`, `state`, `actions`, `keymaps`, and `actions-save` (it only writes the cache file). Everything that sends keys or draws in nvim waits for approval: `keys`, `type`, `go`, `jump`, `annotate`, `map`, `reset`, `clear`. Start with step 6 after approval.
 
 ## One step
 1. Move to the place (see "Moving visibly")
