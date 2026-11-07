@@ -198,8 +198,29 @@ load_connection() {
 	cmd_connect >/dev/null
 }
 
+# An nvim that is busy or waiting for input (a "Press ENTER" prompt, a blocking confirm dialog) may never answer,
+# and the agent calling seatmate-nv would hang with it. Give up after RPC_TIMEOUT seconds with an explanation.
+RPC_TIMEOUT="${NV_RPC_TIMEOUT:-5}"
 remote_expr() {
-	nvim --server "$SOCK" --remote-expr "$1"
+	local out pid rc n=0 max
+	out=$(mktemp "${TMPDIR:-/tmp}/seatmate-rpc.XXXXXX")
+	nvim --server "$SOCK" --remote-expr "$1" >"$out" 2>&1 &
+	pid=$!
+	max=$(awk "BEGIN{print int($RPC_TIMEOUT * 100)}")
+	while kill -0 "$pid" 2>/dev/null; do
+		if [ "$n" -ge "$max" ]; then
+			kill "$pid" 2>/dev/null || true
+			rm -f "$out"
+			die "nvim did not answer within ${RPC_TIMEOUT}s. It may be waiting for input (a 'Press ENTER' prompt or a dialog); ask the user to look at the nvim pane"
+		fi
+		sleep 0.01
+		n=$((n + 1))
+	done
+	rc=0
+	wait "$pid" || rc=$?
+	cat "$out"
+	rm -f "$out"
+	return "$rc"
 }
 
 # Vim single-quoted string literal

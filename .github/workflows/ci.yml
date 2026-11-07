@@ -18,6 +18,7 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -35,4 +36,4 @@ jobs:
       - name: Clone picker plugins
         run: tests/setup.sh
       - name: Run tests
-        run: tests/run.sh ${{ matrix.picker }}
+        run: timeout 300 tests/run.sh ${{ matrix.picker }}

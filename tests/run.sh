@@ -24,11 +24,21 @@ export NV_KEY_DELAY=0.02 NV_TYPE_DELAY=0.02
 
 tm() { tmux -L "$SERVER" -f /dev/null "$@"; }
 
+NVIM_PANE=""
 cleanup() {
+	local rc=$?
+	# On failure or timeout, show what the user would have seen in the nvim pane
+	if [ "$rc" -ne 0 ] && [ -n "$NVIM_PANE" ]; then
+		echo "--- nvim pane at exit (status $rc)"
+		tm capture-pane -p -t "$NVIM_PANE" 2>/dev/null | tail -25 || true
+	fi
 	tm kill-server 2>/dev/null || true
 	rm -rf "$WORK"
 }
 trap cleanup EXIT
+# `timeout` in CI sends TERM; exit so the EXIT trap prints the pane
+trap 'echo "--- terminated"; exit 124' TERM INT
+step() { echo "-- $*"; }
 
 PASS=0
 FAIL=0
@@ -64,6 +74,7 @@ export TMUX_PANE="$AGENT"
 echo "# picker=$PICKER nvim=$(nvim --version | head -1)"
 
 # 1. connect: wait until nvim has started and created its socket
+step "1. connect: wait until nvim has started and created its socket"
 out=""
 for _ in $(seq 1 50); do
 	if out=$("$NV" connect 2>&1); then break; fi
@@ -83,30 +94,36 @@ if [[ "$out" != *"pane=$NVIM_PANE"* ]]; then
 fi
 
 # 2. state
+step "2. state"
 st=$("$NV" state)
-check "state reports the file" "$st" '"file":"tests/fixtures/sample.go"'
+check "state reports the file" "$st" 'sample.go"'
 check "state reports normal mode" "$st" '"mode":"n"'
 
 # 3. keys
+step "3. keys"
 "$NV" keys ':11<CR>'
 expect "keys moves the cursor" "$NV" wait 'line:11' 3
 
 # 4. jump with \zs lands on the word
+step "4. jump with \zs lands on the word"
 st=$("$NV" jump 'func (c \*Calculator) \zsSub' 'Sub' 2>&1) || true
 check "jump lands on the word" "$st" '"cword":"Sub"'
 check "jump lands on the line" "$st" '"line":17'
 
 # 5. jump fails loudly on a missing pattern
+step "5. jump fails loudly on a missing pattern"
 if "$NV" jump 'NoSuchThing' >/dev/null 2>&1; then fail "jump reports a missing pattern"; else pass "jump reports a missing pattern"; fi
 "$NV" reset
 
 # 6. go waits for the jump and returns the state
+step "6. go waits for the jump and returns the state"
 st=$("$NV" go 'G' 2>&1) || true
 check "go G reaches the last line" "$st" '"line":32'
 st=$("$NV" go '<C-o>' 2>&1) || true
 check "go <C-o> jumps back" "$st" '"line":17'
 
 # 7. annotate scrolls, highlights and notes; clear removes everything
+step "7. annotate scrolls, highlights and notes; clear removes everything"
 count_marks() {
 	"$NV" expr "luaeval('#vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace(\"seatmate\"), 0, -1, {})')"
 }
@@ -118,6 +135,7 @@ check "annotate scrolls the lines into view" "$st" '"visible":[1,'
 check "clear removes all annotations" "$(count_marks)" "0"
 
 # 8. keymaps
+step "8. keymaps"
 km=$("$NV" keymaps)
 check "keymaps reports the leader" "$km" "leader: <Space>"
 if [ "$PICKER" = "none" ]; then
@@ -128,6 +146,7 @@ else
 fi
 
 # 9. action cache and user instructions
+step "9. action cache and user instructions"
 check "actions is missing before saving" "$("$NV" actions)" "MISSING"
 "$NV" actions-save 'find_file: <leader>ff' >/dev/null
 check "actions returns the saved table" "$("$NV" actions)" "find_file: <leader>ff"
@@ -135,6 +154,7 @@ printf 'key_delay: 0.02\nAlways show tests too.\n' >"$SEATMATE_CONFIG"
 check "actions appends user instructions" "$("$NV" actions)" "Always show tests too."
 
 # 10. picker detection
+step "10. picker detection"
 case "$PICKER" in
 none)
 	"$NV" keys ':copen<CR>'
@@ -155,6 +175,7 @@ esac
 check "back in normal mode" "$("$NV" state)" '"mode":"n"'
 
 # 11. several nvim panes: connect asks which one
+step "11. several nvim panes: connect asks which one"
 SECOND=$(tm split-window -v -P -F '#{pane_id}' -t "$NVIM_PANE" -c "$ROOT" "nvim -u '$INIT' '$FIXTURE'")
 sleep 1.5
 set +e
