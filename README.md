@@ -18,7 +18,8 @@ Your seatmate for reading code.
 
 # 🛠️ Features
 - Moves with your own keys. It reads your keymaps once (picker, go-to-definition, references, hover) and uses them, so you see the same screens you would see yourself
-- Shows where you are. A small route map in the corner lists the steps, marks the current one and what it calls; the lines under discussion get a bracket in the sign column and a short note
+- Explains next to the code. Each step's explanation appears in callouts right under the lines it talks about, so you read the code and the explanation together instead of switching to the chat
+- Shows where you are. A small route map in the corner lists the steps, marks the current one and what it calls; the lines under discussion get a bracket in the sign column
 - Goes one step at a time and waits for you, so you can ask questions along the way. Good for reading unfamiliar code and for reviewing a change, whether a colleague's PR or what your agent just wrote
 
 # 🤝 Works with
