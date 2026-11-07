@@ -296,16 +296,56 @@ function M.scroll_into_view(first, last)
 	return top
 end
 
+-- Splits s into pieces at most `width` display cells wide
+local function wrap(s, width)
+	local pieces, cur = {}, ""
+	for _, ch in ipairs(vim.fn.split(s, "\\zs")) do
+		if vim.fn.strdisplaywidth(cur .. ch) > width then
+			table.insert(pieces, cur)
+			cur = ""
+		end
+		cur = cur .. ch
+	end
+	if cur ~= "" then
+		table.insert(pieces, cur)
+	end
+	return pieces
+end
+
+-- Puts a note at the end of the line. When the line plus the note does not fit in the window, an end-of-line note
+-- would be cut off at the window edge, so the note goes on its own virtual line(s) under the code line instead,
+-- aligned with the code's indentation and wrapped to the window width.
 function M.note(line, text)
 	ensure_hl()
-	local buf = vim.api.nvim_win_get_buf(code_win())
+	local win = code_win()
+	local buf = vim.api.nvim_win_get_buf(win)
 	-- A line past the end of the file (the agent miscounted, or the wrong file is open) would raise and abort the
 	-- whole annotate call; put the note on the last line instead
 	line = math.min(tonumber(line), vim.api.nvim_buf_line_count(buf))
-	vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
-		virt_text = { { "  ◀ " .. text, "SeatmateNote" } },
-		virt_text_pos = "eol",
-	})
+	local code = vim.api.nvim_buf_get_lines(buf, line - 1, line, false)[1] or ""
+	local textoff = vim.fn.getwininfo(win)[1].textoff
+	local width = vim.api.nvim_win_get_width(win) - textoff
+	local eol = "  ◀ " .. text
+	-- nvim leaves one blank cell between the text and an eol note, and the last column is not usable: 2 cells margin
+	if vim.fn.strdisplaywidth(code) + vim.fn.strdisplaywidth(eol) + 2 <= width then
+		vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
+			virt_text = { { eol, "SeatmateNote" } },
+			virt_text_pos = "eol",
+		})
+		return true
+	end
+
+	local indent = vim.fn.strdisplaywidth(code:match("^%s*"))
+	-- Keep at least half the window for the note text even on deeply indented lines
+	indent = math.min(indent, math.floor(width / 2))
+	local lines = {}
+	for i, piece in ipairs(wrap(text, width - indent - 2)) do
+		table.insert(lines, {
+			{ string.rep(" ", indent) },
+			{ (i == 1 and "▲ " or "  ") .. piece, "SeatmateNote" },
+		})
+	end
+	vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, { virt_lines = lines })
 	return true
 end
 
@@ -706,19 +746,30 @@ function M.map_avoid(first, last)
 	local function covers(corner)
 		local from = corner == "bottom" and wh - st.height or 0
 		local to = from + st.height - 1
+		local function hit(row, used)
+			return row >= from and row <= to and used > ww - st.width
+		end
 		for l = tonumber(first), tonumber(last) do
 			local row = l - top
-			if row >= from and row <= to then
-				local text = vim.api.nvim_buf_get_lines(buf, l - 1, l, false)[1] or ""
-				local used = textoff + vim.fn.strdisplaywidth(text)
-				for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, { l - 1, 0 }, { l - 1, -1 }, { details = true })) do
-					for _, chunk in ipairs(m[4].virt_text or {}) do
-						used = used + vim.fn.strdisplaywidth(chunk[1])
+			local text = vim.api.nvim_buf_get_lines(buf, l - 1, l, false)[1] or ""
+			local used = textoff + vim.fn.strdisplaywidth(text)
+			for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, { l - 1, 0 }, { l - 1, -1 }, { details = true })) do
+				for _, chunk in ipairs(m[4].virt_text or {}) do
+					used = used + vim.fn.strdisplaywidth(chunk[1])
+				end
+				-- Notes too wide for the end of the line are drawn on virtual lines under it (see M.note)
+				for k, vl in ipairs(m[4].virt_lines or {}) do
+					local w = textoff
+					for _, chunk in ipairs(vl) do
+						w = w + vim.fn.strdisplaywidth(chunk[1])
+					end
+					if hit(row + k, w) then
+						return true
 					end
 				end
-				if used > ww - st.width then
-					return true
-				end
+			end
+			if hit(row, used) then
+				return true
 			end
 		end
 		return false
