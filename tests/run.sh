@@ -143,6 +143,11 @@ check "annotate keeps the cursor line" "$st" '"line":17'
 check "annotate keeps the word under the cursor" "$st" '"cword":"Sub"'
 check "annotate shows the off-screen range" "$st" '"visible":[1,'
 "$NV" clear
+# Ranges that cannot all be shown are reported, so the agent knows what the user cannot see
+out=$("$NV" annotate '1-3' '30:far away' 2>&1 >/dev/null)
+check "annotate reports off-screen notes" "$out" "offscreen: "
+check "annotate names the hidden note line" "$out" "30 (note)"
+"$NV" clear
 
 # 8. keymaps
 step "8. keymaps"

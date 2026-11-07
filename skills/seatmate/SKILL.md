@@ -53,6 +53,7 @@ In a planning or read-only mode (e.g. Claude Code's plan mode), do steps 1–5 a
 1. Move to the place (see "Moving visibly")
 2. Update the route map: mark this step and list what it calls
 3. `seatmate-nv annotate` the lines this step is about, with one short note on the key line (about 20 characters; the explanation goes in chat)
+   - Choose ranges that fit in the window together: their span (first to last annotated line) must not exceed `height` from the state. When they do not fit, `annotate` prints `offscreen: …` with the lines the user cannot see; narrow the ranges or split the step instead of explaining lines that are off screen
 4. Explain in chat. Start with where we are ("Step 2/5: `CreateUserUsecase.Run`"), then what this code does, why it matters, and what comes next
 5. Wait for the user. "next"/"ok" moves on. A question gets an answer, with a detour in nvim if that helps, then return to the route
 
