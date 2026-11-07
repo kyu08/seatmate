@@ -28,7 +28,8 @@ Run `seatmate-nv help` for the full list. The ones used most:
 - `seatmate-nv state`: file, line, word under cursor, visible lines, mode, open picker, LSP clients
 - `seatmate-nv screen`: what the pane shows (picker candidates, hover contents, error messages)
 - `seatmate-nv wait '<cond>'`: `picker`, `no-picker`, `float`, `lsp`, `file:<substr>`, `line:<n>`, `cword:<word>`
-- `seatmate-nv reset`: close floats and pickers, back to normal mode. `seatmate-nv clear`: remove annotations
+- `seatmate-nv map '<title>' <step> '<step 1>' '<step 2>'... -- '<callee>'...`: show or update the route map (see "Route map")
+- `seatmate-nv reset`: close floats and pickers (not the route map), back to normal mode. `seatmate-nv clear`: remove annotations
 
 `go`, `jump` and `annotate` each replace 3–6 separate calls. Prefer them: every call is a pause the user sits through.
 
@@ -42,16 +43,31 @@ Run `seatmate-nv help` for the full list. The ones used most:
 3. `seatmate-nv state`. If `modified` is true, the user has unsaved edits in that buffer: ask before navigating away
 4. Plan the route with your own tools (reading files, search, LSP, `git diff`) before touching nvim. Exploring in nvim makes the screen wander and the user loses track
 5. Post the route as a numbered list, e.g. "1. handler → 2. usecase → 3. domain service → 4. repository → 5. DB implementation"
+6. Show the same route in nvim with `seatmate-nv map` (see "Route map")
 
 In a planning or read-only mode (e.g. Claude Code's plan mode), do steps 4–5 only and put the route in the plan; sending keys to nvim is not read-only. Start from step 1 after approval.
 
 ## One step
 1. Move to the place (see "Moving visibly")
-2. `seatmate-nv annotate` the lines this step is about, with one short note on the key line (about 20 characters; the explanation goes in chat)
-3. Explain in chat. Start with where we are ("Step 2/5: `CreateUserUsecase.Run`"), then what this code does, why it matters, and what comes next
-4. Wait for the user. "next"/"ok" moves on. A question gets an answer, with a detour in nvim if that helps, then return to the route
+2. Update the route map: mark this step and list what it calls
+3. `seatmate-nv annotate` the lines this step is about, with one short note on the key line (about 20 characters; the explanation goes in chat)
+4. Explain in chat. Start with where we are ("Step 2/5: `CreateUserUsecase.Run`"), then what this code does, why it matters, and what comes next
+5. Wait for the user. "next"/"ok" moves on. A question gets an answer, with a detour in nvim if that helps, then return to the route
 
 Show one place and one point per step. Several files in one step is too much to follow.
+
+## Route map
+A small float in the top-right corner of the code window that stays open for the whole tour, so the user always sees where this step sits in the route and what it depends on.
+
+```bash
+seatmate-nv map 'CreateUser' 3 'handler/create_user' 'usecase/user_create' 'domain/user/service' 'repository' 'commandimpl/user' -- 'UserRepository.FindByScreenName' 'UserRepository.Create'
+```
+
+- Arguments: a title, the current step number, every step of the route, then `--` and what the current step calls or depends on (one level only: the next hops, not the whole tree)
+- Keep entries short (package/file or `Type.Method`, under about 30 characters). The float is at most 40% of the window wide and cuts longer entries
+- Call it again at every step with the new step number and callees. A detour for a question can be shown the same way, then put back
+- It survives `reset` and buffer switches. `annotate` moves it to the bottom-right corner, or hides it for that step, when it would cover the annotated lines
+- `seatmate-nv map clear` closes it
 
 ## Moving visibly
 Move the way the user would, using the keys from the action table. Never set the cursor over RPC: the point is that the user sees how to get there.
@@ -120,7 +136,7 @@ For a colleague's PR or a coding agent's local changes.
 5. Finish with a numbered list of concerns the user can paste into review comments
 
 ## Finishing
-After the last step, or when the user stops: `seatmate-nv clear` and `seatmate-nv reset`, then sum up in about three lines. Always clear, even when stopping halfway: leftover annotations get in the way of the user's own work.
+After the last step, or when the user stops: `seatmate-nv clear`, `seatmate-nv map clear` and `seatmate-nv reset`, then sum up in about three lines. Always clear, even when stopping halfway: leftover annotations and the map get in the way of the user's own work.
 
 ## Rules
 - Read only. Never edit or save (`:w`) files during a tour

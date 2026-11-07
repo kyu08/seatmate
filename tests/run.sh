@@ -176,6 +176,26 @@ none)
 esac
 check "back in normal mode" "$("$NV" state)" '"mode":"n"'
 
+# 10b. route map: stays across reset, moves away from annotated lines, closes on map clear
+step "10b. route map"
+count_map_wins() {
+	"$NV" expr "luaeval('#vim.tbl_filter(function(w) return vim.bo[vim.api.nvim_win_get_buf(w)].filetype == \"seatmate-map\" end, vim.api.nvim_list_wins())')"
+}
+"$NV" keys ':1<CR>'
+"$NV" map 'Calculator' 2 'Calculator type' 'Calculator.Add' 'run' -- 'c.total'
+st=$("$NV" state)
+check "map reports the current step" "$st" '"step":2'
+check "map is not counted as a float" "$st" '"float":false'
+check "map opens one window" "$(count_map_wins)" "1"
+"$NV" reset
+check "reset keeps the map" "$(count_map_wins)" "1"
+long_note=$(printf 'x%.0s' $(seq 1 150))
+check "map moves off a long annotated line" "$("$NV" annotate '1' "1:$long_note")" '"corner":"bottom"'
+"$NV" clear
+"$NV" map clear
+check "map clear closes it" "$(count_map_wins)" "0"
+check "state has no map after clear" "$("$NV" state)" '"map":null'
+
 # 11. several nvim panes: connect asks which one
 step "11. several nvim panes: connect asks which one"
 SECOND=$(tm split-window -v -P -F '#{pane_id}' -t "$NVIM_PANE" -c "$ROOT" "nvim -u '$INIT' '$FIXTURE'")
