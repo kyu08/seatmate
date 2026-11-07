@@ -78,6 +78,8 @@ step "1. connect: wait until nvim has started and created its socket"
 out=""
 for _ in $(seq 1 50); do
 	if out=$("$NV" connect 2>&1); then break; fi
+	# nvim is up but blocked (e.g. a startup error waiting for ENTER): retrying will not help
+	[[ "$out" == *"did not answer"* ]] && break
 	sleep 0.2
 done
 check "connect finds the nvim pane" "$out" "pane=$NVIM_PANE"
