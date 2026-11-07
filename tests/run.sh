@@ -70,6 +70,17 @@ for _ in $(seq 1 50); do
 	sleep 0.2
 done
 check "connect finds the nvim pane" "$out" "pane=$NVIM_PANE"
+if [[ "$out" != *"pane=$NVIM_PANE"* ]]; then
+	# Nothing else can pass without a connection; show what nvim and the socket directories look like
+	echo "--- nvim pane"
+	tm capture-pane -p -t "$NVIM_PANE" | head -20
+	echo "--- processes"
+	ps -o pid,ppid,command -p "$(tm display-message -p -t "$NVIM_PANE" '#{pane_pid}')" 2>&1 || true
+	pgrep -a nvim || true
+	echo "--- sockets"
+	find "${XDG_RUNTIME_DIR:-/nonexistent}" "${TMPDIR:-/tmp}" /tmp -maxdepth 3 -name 'nvim*' 2>/dev/null || true
+	exit 1
+fi
 
 # 2. state
 st=$("$NV" state)

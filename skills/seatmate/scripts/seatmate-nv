@@ -96,13 +96,18 @@ descendants() {
 	done
 }
 
-# nvim creates its RPC socket at stdpath("run")/nvim.<pid>.0 unless started with --listen.
+# nvim creates its RPC socket named nvim.<pid>.0 unless started with --listen. Where depends on the platform:
+# $TMPDIR/nvim.$USER/<random>/ on macOS, $XDG_RUNTIME_DIR/ (sometimes with nvim.$USER/<random>/) on Linux, and
+# /tmp/nvim.$USER/<random>/ as a fallback. Search the candidate roots by name instead of assuming one layout.
 find_socket_default() {
-	local pid=$1 dir
-	for dir in "${TMPDIR:-/tmp}"/nvim."$USER"/* "${XDG_RUNTIME_DIR:-/nonexistent}"/nvim."$USER"/* \
-		/tmp/nvim."$USER"/*; do
-		if [ -S "$dir/nvim.$pid.0" ]; then
-			echo "$dir/nvim.$pid.0"
+	local pid=$1 root found
+	for root in "${XDG_RUNTIME_DIR:-}" "${TMPDIR:-}" /tmp "/run/user/$(id -u)"; do
+		if [ -z "$root" ] || [ ! -d "$root" ]; then
+			continue
+		fi
+		found=$(find "$root" -maxdepth 3 -name "nvim.$pid.0" -type s 2>/dev/null | head -n 1)
+		if [ -n "$found" ]; then
+			echo "$found"
 			return 0
 		fi
 	done
