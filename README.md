@@ -1,4 +1,7 @@
 # seatmate
+
+![seatmate](./static/logo.png)
+
 Your seatmate for reading code.
 
 seatmate is a skill for AI coding agents. Ask your agent to walk you through some code or a change, and it drives the Neovim in the pane next to it, one step at a time: it opens files with your picker, jumps with your `gd` and `gr`, shows types with your hover, highlights the lines it is talking about, and explains in chat. It feels like a colleague who rolls their chair over and says "Here, let me show you".
