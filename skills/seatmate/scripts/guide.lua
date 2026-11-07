@@ -52,6 +52,8 @@ local KEYWORDS = {
 
 local function ensure_hl()
 	vim.api.nvim_set_hl(0, "SeatmateNote", { default = true, link = "DiagnosticVirtualTextInfo" })
+	-- Border of the callout boxes notes are drawn in
+	vim.api.nvim_set_hl(0, "SeatmateCallout", { default = true, link = "DiagnosticInfo" })
 	-- The range is drawn in the sign column and the line numbers, never behind the code: a background colour
 	-- makes code hard to read with some colour schemes. Users can override these groups in their config.
 	vim.api.nvim_set_hl(0, "SeatmateRange", { default = true, link = "DiagnosticInfo" })
@@ -269,29 +271,61 @@ end
 -- Scrolls the code window so lines first..last are visible, centred when they fit, without moving the cursor.
 -- The cursor stays where it is as long as it can stay on screen; when the range and the cursor cannot both be
 -- shown, the range wins and nvim moves the cursor into the view.
+-- Screen rows that buffer lines a..b take in the window, including wrapped lines and the virtual lines of callouts
+-- under them
+local function rows(win, a, b)
+	if b < a then
+		return 0
+	end
+	return vim.api.nvim_win_text_height(win, { start_row = a - 1, end_row = b - 1 }).all
+end
+
+-- Whether lines first..last, with their callouts, fit in the code window
+function M.rows_fit(first, last)
+	local win = code_win()
+	return tostring(rows(win, tonumber(first), tonumber(last)) <= vim.api.nvim_win_get_height(win))
+end
+
 function M.scroll_into_view(first, last)
 	local win = code_win()
 	local s, e = tonumber(first), tonumber(last)
 	local h = vim.api.nvim_win_get_height(win)
-	local count = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
 	local cursor = vim.api.nvim_win_get_cursor(win)[1]
-	local top
-	if e - s + 1 > h then
-		top = s
-	else
-		top = math.floor((s + e) / 2 - h / 2) + 1
-		-- Range constraint: s and e visible  ->  top in [e - h + 1, s]
-		local lo, hi = e - h + 1, s
-		-- Cursor constraint, applied only if compatible: cursor visible -> top in [cursor - h + 1, cursor]
-		local clo, chi = math.max(lo, cursor - h + 1), math.min(hi, cursor)
-		if clo <= chi then
-			lo, hi = clo, chi
+	local top = s
+	local need = rows(win, s, e)
+	if need <= h then
+		-- Candidates keep s..e on screen: top <= s and rows(top..e) <= h. Prefer the one that centres the range,
+		-- and among those keep the cursor on screen when possible, so the next `go` starts from where it was.
+		local want_above = math.floor((h - need) / 2)
+		local best, best_cost
+		for t = s, 1, -1 do
+			if rows(win, t, e) > h then
+				break
+			end
+			local cost = math.abs(rows(win, t, s - 1) - want_above)
+			local cursor_on = cursor >= t and rows(win, t, cursor) <= h
+			if not cursor_on then
+				cost = cost + 10000
+			end
+			if best_cost == nil or cost < best_cost then
+				best, best_cost = t, cost
+			end
 		end
-		top = math.min(math.max(top, lo), hi)
+		top = best or s
 	end
-	top = math.max(1, math.min(top, math.max(1, count - h + 1)))
+	-- If the cursor cannot stay on screen, nvim would scroll the range away to keep it visible. The range wins:
+	-- move the cursor to the nearest line that is on screen.
+	local view = { topline = top }
+	local count = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+	local bottom = top
+	while bottom < count and rows(win, top, bottom + 1) <= h do
+		bottom = bottom + 1
+	end
+	if cursor < top or cursor > bottom then
+		view.lnum = math.min(math.max(cursor, top), bottom)
+	end
 	vim.api.nvim_win_call(win, function()
-		vim.fn.winrestview({ topline = top })
+		vim.fn.winrestview(view)
 	end)
 	return top
 end
@@ -312,9 +346,39 @@ local function wrap(s, width)
 	return pieces
 end
 
--- Puts a note at the end of the line. When the line plus the note does not fit in the window, an end-of-line note
--- would be cut off at the window edge, so the note goes on its own virtual line(s) under the code line instead,
--- aligned with the code's indentation and wrapped to the window width.
+-- Wraps text to `width` cells at spaces; a word longer than the width is split. A literal "\n" starts a new line,
+-- so a note can have short paragraphs.
+local function wrap_words(text, width)
+	local out = {}
+	for _, para in ipairs(vim.split(text, "\\n", { plain = true })) do
+		local cur = ""
+		for word in para:gmatch("%S+") do
+			local candidate = cur == "" and word or (cur .. " " .. word)
+			if vim.fn.strdisplaywidth(candidate) <= width then
+				cur = candidate
+			else
+				if cur ~= "" then
+					table.insert(out, cur)
+				end
+				if vim.fn.strdisplaywidth(word) > width then
+					local pieces = wrap(word, width)
+					for i = 1, #pieces - 1 do
+						table.insert(out, pieces[i])
+					end
+					cur = pieces[#pieces]
+				else
+					cur = word
+				end
+			end
+		end
+		table.insert(out, cur)
+	end
+	return out
+end
+
+-- Draws a note as a callout: a rounded box on virtual lines directly under the code line, indented like the code,
+-- wrapped to the window width. Notes carry the step's explanation, so they are often a sentence or two; a box under
+-- the line reads like a speech bubble and is never cut off at the window edge the way end-of-line text is.
 function M.note(line, text)
 	ensure_hl()
 	local win = code_win()
@@ -324,27 +388,28 @@ function M.note(line, text)
 	line = math.min(tonumber(line), vim.api.nvim_buf_line_count(buf))
 	local code = vim.api.nvim_buf_get_lines(buf, line - 1, line, false)[1] or ""
 	local textoff = vim.fn.getwininfo(win)[1].textoff
-	local width = vim.api.nvim_win_get_width(win) - textoff
-	local eol = "  ◀ " .. text
-	-- nvim leaves one blank cell between the text and an eol note, and the last column is not usable: 2 cells margin
-	if vim.fn.strdisplaywidth(code) + vim.fn.strdisplaywidth(eol) + 2 <= width then
-		vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
-			virt_text = { { eol, "SeatmateNote" } },
-			virt_text_pos = "eol",
-		})
-		return true
-	end
+	-- -1: the last column of the window is not usable for virtual text
+	local width = vim.api.nvim_win_get_width(win) - textoff - 1
 
-	local indent = vim.fn.strdisplaywidth(code:match("^%s*"))
-	-- Keep at least half the window for the note text even on deeply indented lines
-	indent = math.min(indent, math.floor(width / 2))
-	local lines = {}
-	for i, piece in ipairs(wrap(text, width - indent - 2)) do
+	-- Keep at least half the window for the box even on deeply indented lines
+	local indent = math.min(vim.fn.strdisplaywidth(code:match("^%s*")), math.floor(width / 2))
+	local inner = math.max(width - indent - 4, 10) -- "│ " + text + " │"
+	local pieces = wrap_words(text, inner)
+	local w = 0
+	for _, p in ipairs(pieces) do
+		w = math.max(w, vim.fn.strdisplaywidth(p))
+	end
+	local pad = { string.rep(" ", indent) }
+	local lines = { { pad, { "╭" .. string.rep("─", w + 2) .. "╮", "SeatmateCallout" } } }
+	for _, p in ipairs(pieces) do
 		table.insert(lines, {
-			{ string.rep(" ", indent) },
-			{ (i == 1 and "▲ " or "  ") .. piece, "SeatmateNote" },
+			pad,
+			{ "│ ", "SeatmateCallout" },
+			{ p .. string.rep(" ", w - vim.fn.strdisplaywidth(p)), "SeatmateNote" },
+			{ " │", "SeatmateCallout" },
 		})
 	end
+	table.insert(lines, { pad, { "╰" .. string.rep("─", w + 2) .. "╯", "SeatmateCallout" } })
 	vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, { virt_lines = lines })
 	return true
 end
@@ -749,8 +814,11 @@ function M.map_avoid(first, last)
 		local function hit(row, used)
 			return row >= from and row <= to and used > ww - st.width
 		end
+		local win_row = vim.fn.win_screenpos(win)[1]
 		for l = tonumber(first), tonumber(last) do
-			local row = l - top
+			-- Screen row of the line inside the window; callouts above it push it down, so l - top is not enough
+			local sp = vim.fn.screenpos(win, l, 1).row
+			local row = sp > 0 and (sp - win_row) or (l - top)
 			local text = vim.api.nvim_buf_get_lines(buf, l - 1, l, false)[1] or ""
 			local used = textoff + vim.fn.strdisplaywidth(text)
 			for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, { l - 1, 0 }, { l - 1, -1 }, { details = true })) do

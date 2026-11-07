@@ -148,19 +148,31 @@ out=$("$NV" annotate '1-3' '30:far away' 2>&1 >/dev/null)
 check "annotate reports off-screen notes" "$out" "offscreen: "
 check "annotate names the hidden note line" "$out" "30 (note)"
 "$NV" clear
-# Notes that do not fit after the code line go on their own line below it instead of being cut off
-count_virt_lines() {
-	"$NV" expr "luaeval('#vim.tbl_filter(function(m) return m[4].virt_lines ~= nil end, vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace(\"seatmate\"), 0, -1, {details = true}))')"
+# Notes are callouts: a rounded box on virtual lines under the code line, wrapped to the window
+callout_info() {
+	"$NV" expr "luaeval('dofile(\"$ROOT/tests/callout_info.lua\")')"
 }
-width=$("$NV" expr "luaeval('vim.api.nvim_win_get_width(0) - vim.fn.getwininfo(vim.api.nvim_get_current_win())[1].textoff')")
-# Line 27 is "func run() {" (12 cells). An eol note takes "  ◀ " (4) + text + a 2-cell margin
-fits=$((width - 12 - 4 - 2))
-"$NV" annotate "27:$(printf 'a%.0s' $(seq 1 "$fits"))" >/dev/null
-check "a note that just fits stays at the end of the line" "$(count_virt_lines)" "0"
-"$NV" annotate "27:$(printf 'a%.0s' $(seq 1 $((fits + 1))))" >/dev/null
-check "a note one cell too wide goes below the line" "$(count_virt_lines)" "1"
 "$NV" annotate '27:short' >/dev/null
-check "a short note stays at the end of the line" "$(count_virt_lines)" "0"
+read -r n rows top bottom widest usable <<<"$(callout_info)"
+check "a note becomes one callout" "$n" "1"
+check "a short callout is a top border, one text row and a bottom border" "$rows" "3"
+check "a callout starts with a rounded top border" "$top" "╭"
+check "a callout ends with a rounded bottom border" "$bottom" "╰"
+long=$(printf 'callouts wrap long explanations at word boundaries %.0s' $(seq 1 8))
+"$NV" annotate "27:$long" >/dev/null
+read -r n rows top bottom widest usable <<<"$(callout_info)"
+if [ "$rows" -gt 4 ] && [ "$widest" -le "$usable" ]; then
+	pass "a long callout wraps within the window ($rows rows, widest $widest of $usable)"
+else
+	fail "a long callout wraps within the window" "rows=$rows widest=$widest usable=$usable"
+fi
+"$NV" annotate '27:first paragraph\nsecond paragraph' >/dev/null
+read -r n rows top bottom widest usable <<<"$(callout_info)"
+check "\\n in a note starts a new line in the callout" "$rows" "4"
+# Callouts take rows: a range that fits on its own may not fit with them, and annotate still reports it
+"$NV" clear
+out=$("$NV" annotate '1-3' "30:$long" 2>&1 >/dev/null)
+check "annotate reports a callout line that is off screen" "$out" "30 (note)"
 "$NV" clear
 
 # 8. keymaps

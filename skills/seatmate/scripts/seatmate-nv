@@ -400,15 +400,7 @@ cmd_annotate() {
 	[ "$min" -gt 0 ] || die "annotate: nothing to annotate"
 
 	call_lua clear >/dev/null
-	read -r first last height <<<"$(call_lua view)"
-	if [ "$min" -lt "$first" ] || [ "$max" -gt "$last" ]; then
-		# Scroll the view only. Moving the cursor here (e.g. `:<line><CR>`) would take it off the word the next step
-		# jumps from, so a following `go 'gd'` would run on the wrong line.
-		call_lua scroll_into_view "$min" "$max" >/dev/null
-		if [ $((max - min + 1)) -gt "$height" ]; then
-			echo "seatmate-nv: lines ${min}-${max} do not fit in the window (${height} lines); showing from ${min}" >&2
-		fi
-	fi
+	# Draw first, scroll after: callouts add rows under their lines, so whether the range fits depends on them
 	for a in "${ranges[@]+"${ranges[@]}"}"; do
 		read -r s e <<<"$a"
 		call_lua hl "$s" "$e" >/dev/null
@@ -417,6 +409,16 @@ cmd_annotate() {
 		[[ "$a" =~ ^([0-9]+):(.*)$ ]]
 		call_lua note "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" >/dev/null
 	done
+	read -r first last height <<<"$(call_lua view)"
+	if [ "$min" -lt "$first" ] || [ "$max" -gt "$last" ]; then
+		# Scroll the view only. Moving the cursor here (e.g. `:<line><CR>`) would take it off the word the next step
+		# jumps from, so a following `go 'gd'` would run on the wrong line.
+		local top
+		top=$(call_lua scroll_into_view "$min" "$max")
+		if [ "$top" = "$min" ] && [ "$(call_lua rows_fit "$min" "$max")" = "false" ]; then
+			echo "seatmate-nv: lines ${min}-${max} with their notes do not fit in the window (${height} rows); showing from ${min}" >&2
+		fi
+	fi
 	# Keep the route map off the lines we just marked
 	call_lua map_avoid "$min" "$max" >/dev/null
 	report_offscreen
