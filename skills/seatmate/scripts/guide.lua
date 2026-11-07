@@ -232,10 +232,43 @@ function M.view()
 	return r[1] .. " " .. r[2] .. " " .. vim.api.nvim_win_get_height(win)
 end
 
+-- Scrolls the code window so lines first..last are visible, centred when they fit, without moving the cursor.
+-- The cursor stays where it is as long as it can stay on screen; when the range and the cursor cannot both be
+-- shown, the range wins and nvim moves the cursor into the view.
+function M.scroll_into_view(first, last)
+	local win = code_win()
+	local s, e = tonumber(first), tonumber(last)
+	local h = vim.api.nvim_win_get_height(win)
+	local count = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+	local cursor = vim.api.nvim_win_get_cursor(win)[1]
+	local top
+	if e - s + 1 > h then
+		top = s
+	else
+		top = math.floor((s + e) / 2 - h / 2) + 1
+		-- Range constraint: s and e visible  ->  top in [e - h + 1, s]
+		local lo, hi = e - h + 1, s
+		-- Cursor constraint, applied only if compatible: cursor visible -> top in [cursor - h + 1, cursor]
+		local clo, chi = math.max(lo, cursor - h + 1), math.min(hi, cursor)
+		if clo <= chi then
+			lo, hi = clo, chi
+		end
+		top = math.min(math.max(top, lo), hi)
+	end
+	top = math.max(1, math.min(top, math.max(1, count - h + 1)))
+	vim.api.nvim_win_call(win, function()
+		vim.fn.winrestview({ topline = top })
+	end)
+	return top
+end
+
 function M.note(line, text)
 	ensure_hl()
 	local buf = vim.api.nvim_win_get_buf(code_win())
-	vim.api.nvim_buf_set_extmark(buf, ns, tonumber(line) - 1, 0, {
+	-- A line past the end of the file (the agent miscounted, or the wrong file is open) would raise and abort the
+	-- whole annotate call; put the note on the last line instead
+	line = math.min(tonumber(line), vim.api.nvim_buf_line_count(buf))
+	vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
 		virt_text = { { "  ◀ " .. text, "SeatmateNote" } },
 		virt_text_pos = "eol",
 	})
@@ -246,7 +279,9 @@ function M.hl(first, last)
 	ensure_hl()
 	local win = code_win()
 	local buf = vim.api.nvim_win_get_buf(win)
-	local s, e = tonumber(first), tonumber(last)
+	-- Clamp to the file so a range past the end still marks what exists instead of raising
+	local count = vim.api.nvim_buf_line_count(buf)
+	local s, e = math.min(tonumber(first), count), math.min(tonumber(last), count)
 	-- A bracket in the sign column: ┌ │ └ for a range, ▶ for a single line
 	if vim.wo[win].signcolumn == "no" then
 		vim.wo[win].signcolumn = "auto"

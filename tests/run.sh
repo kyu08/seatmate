@@ -135,6 +135,14 @@ st=$("$NV" state)
 check "annotate scrolls the lines into view" "$st" '"visible":[1,'
 "$NV" clear
 check "clear removes all annotations" "$(count_marks)" "0"
+# Scrolling an off-screen range into view must not move the cursor: the next `go` jumps from it
+"$NV" go 'G' >/dev/null
+"$NV" jump 'func (c \*Calculator) \zsSub' 'Sub' >/dev/null
+st=$("$NV" annotate '1-3')
+check "annotate keeps the cursor line" "$st" '"line":17'
+check "annotate keeps the word under the cursor" "$st" '"cword":"Sub"'
+check "annotate shows the off-screen range" "$st" '"visible":[1,'
+"$NV" clear
 
 # 8. keymaps
 step "8. keymaps"
