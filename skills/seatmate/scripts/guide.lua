@@ -62,6 +62,17 @@ local function is_float(win)
 	return vim.api.nvim_win_get_config(win).relative ~= ""
 end
 
+-- The route map lives across RPC calls, but this file is dofile()d on every call, so keep its state in a global
+local function map_state()
+	_G.seatmate_map = _G.seatmate_map or {}
+	return _G.seatmate_map
+end
+
+local function is_map_win(win)
+	local st = _G.seatmate_map
+	return st ~= nil and st.win == win
+end
+
 local function open_picker()
 	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
 		local name = PICKER_FILETYPES[vim.bo[vim.api.nvim_win_get_buf(win)].filetype]
@@ -80,9 +91,10 @@ local function open_picker()
 	return nil
 end
 
+-- Floats other than the route map (hover, pickers, notifications)
 local function any_float()
 	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-		if is_float(win) then
+		if is_float(win) and not is_map_win(win) then
 			return true
 		end
 	end
@@ -149,6 +161,11 @@ function M.state()
 		filetype = vim.bo[buf].filetype,
 		picker = open_picker() or vim.NIL,
 		float = any_float(),
+		map = map_state().items and {
+			step = map_state().current,
+			corner = map_state().corner or "top",
+			hidden = map_state().hidden == true,
+		} or vim.NIL,
 		lsp = clients,
 		windows = wins,
 	})
@@ -265,7 +282,7 @@ end
 
 function M.close_floats()
 	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-		if is_float(win) and vim.api.nvim_win_is_valid(win) then
+		if is_float(win) and not is_map_win(win) and vim.api.nvim_win_is_valid(win) then
 			pcall(vim.api.nvim_win_close, win, true)
 		end
 	end
@@ -486,6 +503,169 @@ function M.keymaps(all, global_only)
 	table.insert(lines, "# user commands (name<TAB>definition)")
 	vim.list_extend(lines, cmds)
 	return table.concat(lines, "\n")
+end
+
+-- Route map: a small float in a corner of the code window that lists the tour's steps, marks the current one, and
+-- shows what the current step calls. It stays open across steps and buffer switches until map_clear().
+
+local map_ns = vim.api.nvim_create_namespace("seatmate_map")
+
+local function truncate(s, width)
+	if vim.fn.strdisplaywidth(s) <= width then
+		return s
+	end
+	local out = ""
+	for _, ch in ipairs(vim.fn.split(s, "\\zs")) do
+		if vim.fn.strdisplaywidth(out .. ch) > width - 1 then
+			break
+		end
+		out = out .. ch
+	end
+	return out .. "…"
+end
+
+local function map_render()
+	local st = map_state()
+	if not st.items then
+		return
+	end
+	local win = code_win()
+	local ww, wh = vim.api.nvim_win_get_width(win), vim.api.nvim_win_get_height(win)
+	if st.hidden then
+		if st.win and vim.api.nvim_win_is_valid(st.win) then
+			vim.api.nvim_win_close(st.win, true)
+		end
+		st.win = nil
+		return
+	end
+
+	local limit = math.max(24, math.floor(ww * 0.4))
+	local lines, current_row = {}, 1
+	for i, item in ipairs(st.items) do
+		table.insert(lines, (i == st.current and "▶" or " ") .. i .. " " .. item)
+		if i == st.current then
+			current_row = #lines
+			for j, callee in ipairs(st.calls) do
+				table.insert(lines, (j == #st.calls and "   └→ " or "   ├→ ") .. callee)
+			end
+		end
+	end
+	local width = vim.fn.strdisplaywidth(st.title) + 2
+	for k, l in ipairs(lines) do
+		lines[k] = truncate(l, limit)
+		width = math.max(width, vim.fn.strdisplaywidth(lines[k]))
+	end
+	width = math.min(width, limit)
+
+	if not (st.buf and vim.api.nvim_buf_is_valid(st.buf)) then
+		st.buf = vim.api.nvim_create_buf(false, true)
+		vim.bo[st.buf].filetype = "seatmate-map"
+	end
+	vim.api.nvim_buf_set_lines(st.buf, 0, -1, false, lines)
+	vim.api.nvim_buf_clear_namespace(st.buf, map_ns, 0, -1)
+	vim.api.nvim_buf_set_extmark(st.buf, map_ns, current_row - 1, 0, { line_hl_group = "SeatmateMapCurrent" })
+
+	local bottom = st.corner == "bottom"
+	local cfg = {
+		relative = "win",
+		win = win,
+		anchor = bottom and "SE" or "NE",
+		row = bottom and wh or 0,
+		col = ww,
+		width = width,
+		height = #lines,
+		style = "minimal",
+		border = "rounded",
+		title = " " .. st.title .. " ",
+		title_pos = "left",
+		focusable = false,
+		zindex = 40,
+	}
+	if st.win and vim.api.nvim_win_is_valid(st.win) then
+		vim.api.nvim_win_set_config(st.win, cfg)
+	else
+		cfg.noautocmd = true
+		st.win = vim.api.nvim_open_win(st.buf, false, cfg)
+		vim.wo[st.win].wrap = false
+	end
+	-- Size including the border, used to decide whether the map covers annotated lines
+	st.width, st.height = width + 2, #lines + 2
+end
+
+-- map_set(title, current, step1, step2, ..., "--", callee1, callee2, ...)
+function M.map_set(title, current, ...)
+	vim.api.nvim_set_hl(0, "SeatmateMapCurrent", { default = true, link = "DiagnosticInfo" })
+	local st = map_state()
+	st.title, st.current, st.items, st.calls = title, tonumber(current), {}, {}
+	local target = st.items
+	for _, a in ipairs({ ... }) do
+		if a == "--" then
+			target = st.calls
+		else
+			table.insert(target, a)
+		end
+	end
+	map_render()
+	return true
+end
+
+function M.map_clear()
+	local st = map_state()
+	if st.win and vim.api.nvim_win_is_valid(st.win) then
+		vim.api.nvim_win_close(st.win, true)
+	end
+	_G.seatmate_map = nil
+	return true
+end
+
+-- Keeps the map off the annotated lines first..last: move it to the other corner, or hide it until the next step
+-- when both corners would cover them. A line is covered when it is in the rows the map occupies and its text plus
+-- its end-of-line note reaches under the map.
+function M.map_avoid(first, last)
+	local st = map_state()
+	if not st.items then
+		return "none"
+	end
+	local win = code_win()
+	local buf = vim.api.nvim_win_get_buf(win)
+	local ww, wh = vim.api.nvim_win_get_width(win), vim.api.nvim_win_get_height(win)
+	local top = visible_range(win)[1]
+	local textoff = vim.fn.getwininfo(win)[1].textoff
+	st.hidden = false
+	map_render()
+
+	local function covers(corner)
+		local from = corner == "bottom" and wh - st.height or 0
+		local to = from + st.height - 1
+		for l = tonumber(first), tonumber(last) do
+			local row = l - top
+			if row >= from and row <= to then
+				local text = vim.api.nvim_buf_get_lines(buf, l - 1, l, false)[1] or ""
+				local used = textoff + vim.fn.strdisplaywidth(text)
+				for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, { l - 1, 0 }, { l - 1, -1 }, { details = true })) do
+					for _, chunk in ipairs(m[4].virt_text or {}) do
+						used = used + vim.fn.strdisplaywidth(chunk[1])
+					end
+				end
+				if used > ww - st.width then
+					return true
+				end
+			end
+		end
+		return false
+	end
+
+	local corner = st.corner or "top"
+	local other = corner == "top" and "bottom" or "top"
+	if covers(corner) then
+		if covers(other) then
+			st.hidden = true
+		else
+			st.corner = other
+		end
+	end
+	map_render()
+	return st.hidden and "hidden" or (st.corner or "top")
 end
 
 return M

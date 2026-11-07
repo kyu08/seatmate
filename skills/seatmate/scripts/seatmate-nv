@@ -53,9 +53,14 @@ moving (all print the resulting state as JSON)
 
 showing
   annotate '<range>'... '<line>:<note>'...
-                          clear previous annotations, scroll so the lines are visible, highlight ranges
-                          (`12-20` or `12`) and put notes at line ends
-  clear                   remove all annotations
+                          clear previous annotations, scroll so the lines are visible, mark ranges
+                          (`12-20` or `12`) in the sign column and put notes at line ends. Moves the route map
+                          out of the way
+  clear                   remove all annotations (the route map stays)
+  map '<title>' <step> '<step 1>' '<step 2>'... [-- '<callee>'...]
+                          show or update the route map: a float in the top-right corner listing the steps, with
+                          <step> marked and the callees listed under it
+  map clear               close the route map
 
 reading
   state                   file, line, cword, visible range, mode, picker, LSP clients, windows as JSON
@@ -403,6 +408,8 @@ cmd_annotate() {
 		[[ "$a" =~ ^([0-9]+):(.*)$ ]]
 		call_lua note "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" >/dev/null
 	done
+	# Keep the route map off the lines we just marked
+	call_lua map_avoid "$min" "$max" >/dev/null
 	call_lua state
 }
 
@@ -479,6 +486,15 @@ main() {
 		;;
 	annotate) cmd_annotate "$@" ;;
 	clear) call_lua clear >/dev/null ;;
+	map)
+		[ $# -ge 1 ] || die "map: expected 'clear' or '<title>' <step> '<step 1>'..."
+		if [ "$1" = "clear" ]; then
+			call_lua map_clear >/dev/null
+		else
+			[ $# -ge 3 ] || die "map: expected '<title>' <step> '<step 1>' ['<step 2>'...] [-- '<callee>'...]"
+			call_lua map_set "$@" >/dev/null
+		fi
+		;;
 	state) call_lua state ;;
 	screen) mux_capture "$PANE" ;;
 	wait) cmd_wait "$@" ;;
