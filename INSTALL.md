@@ -24,27 +24,27 @@ The plugin puts `seatmate-nv` on the Bash tool's PATH. With the sandbox on, add 
 ```
 
 ### By hand
-Link or copy the skill into your skills directory:
+Link the skill into your skills directory, and `seatmate-nv` into a directory on your PATH:
 
 ```sh
 git clone https://github.com/kyu08/seatmate ~/code/seatmate
 ln -s ~/code/seatmate/skills/seatmate ~/.claude/skills/seatmate
+ln -s ~/code/seatmate/bin/seatmate-nv ~/.local/bin/seatmate-nv
 ```
 
-The skill then calls the script by its full path, so the sandbox exception uses that path:
+The skill calls `seatmate-nv` by name, so the sandbox exception is the same as for the plugin:
 
 ```json
 {
   "sandbox": {
-    "excludedCommands": [
-      "~/.claude/skills/seatmate/scripts/seatmate-nv",
-      "~/.claude/skills/seatmate/scripts/seatmate-nv *"
-    ]
+    "excludedCommands": ["seatmate-nv", "seatmate-nv *"]
   }
 }
 ```
 
-If you set `CLAUDE_CONFIG_DIR`, use that directory instead of `~/.claude`.
+If you set `CLAUDE_CONFIG_DIR`, link the skill into that directory instead of `~/.claude`.
+
+Without the PATH link, the skill falls back to calling `scripts/seatmate-nv` by its full path. Exceptions match the command text literally, so write the path exactly as it is called: the agent usually spells it out (`/Users/you/.claude/skills/...`), which an entry written with `~` does not match.
 
 ## Other agents
 Codex CLI, Gemini CLI, Cursor and GitHub Copilot read Agent Skills from `~/.agents/skills`. Copying or linking `skills/seatmate` there should make the skill available:
