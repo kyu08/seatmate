@@ -157,7 +157,9 @@ fi
 
 # 9. action cache and user instructions
 step "9. action cache and user instructions"
-check "actions is missing before saving" "$("$NV" actions)" "MISSING"
+out=$("$NV" actions)
+check "actions is missing before saving" "$out" "MISSING"
+check "actions reports a missing instructions file" "$out" "instructions: none ($SEATMATE_CONFIG)"
 "$NV" actions-save 'find_file: <leader>ff' >/dev/null
 check "actions returns the saved table" "$("$NV" actions)" "find_file: <leader>ff"
 printf 'key_delay: 0.02\nAlways show tests too.\n' >"$SEATMATE_CONFIG"

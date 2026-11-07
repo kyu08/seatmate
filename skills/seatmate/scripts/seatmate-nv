@@ -38,7 +38,7 @@ connection
                           numbers on screen, lists them and exits 2; then run `seatmate-nv connect <pane id>`
   keymaps [--all]         dump keymaps, lazy.nvim key specs, user commands and installed pickers as JSON
   actions                 print the cached action table for the current keymaps (or MISSING), followed by the
-                          user's instructions file when it exists
+                          user's instructions file, or `instructions: none (<path>)`
   actions-save '<text>'   cache the action table for the current keymaps
 
 moving (all print the resulting state as JSON)
@@ -430,10 +430,13 @@ cmd_actions() {
 	else
 		echo "MISSING: build the action table from \`seatmate-nv keymaps\`, then save it with \`seatmate-nv actions-save\`"
 	fi
+	# Always say whether there is an instructions file, so "none" is not mistaken for "not printed"
+	echo
 	if [ -f "$CONFIG_FILE" ]; then
-		echo
 		echo "# user instructions ($CONFIG_FILE). These win over the action table and SKILL.md"
 		cat "$CONFIG_FILE"
+	else
+		echo "instructions: none ($CONFIG_FILE)"
 	fi
 }
 
