@@ -177,6 +177,10 @@ none)
 	"$NV" keys ':copen<CR>'
 	expect "quickfix counts as a picker" "$NV" wait 'picker' 3
 	"$NV" keys ':cclose<CR>'
+	# The cached table (step 9) has a find_file key, but no picker is installed to answer it
+	out=$("$NV" open 'run.sh' 'tests/run.sh' 2>&1) || true
+	check "open explains that no picker opened" "$out" "no picker opened"
+	"$NV" reset
 	;;
 *)
 	"$NV" keys '<leader>ff'
@@ -187,6 +191,24 @@ none)
 	check "screen shows the picker candidates" "$("$NV" screen)" "sample.go"
 	"$NV" reset
 	expect "reset closes the picker" "$NV" wait 'no-picker' 5
+	# open: picker key from the cached action table (saved in step 9), type, check, <CR>
+	st=$("$NV" open 'run.sh' 'tests/run.sh' 2>&1) || true
+	check "open opens the expected file" "$st" 'run.sh"'
+	check "open closes the picker" "$st" '"picker":null'
+	"$NV" keys ':edit tests/fixtures/sample.go<CR>'
+	expect "back on the fixture" "$NV" wait 'file:sample.go' 3
+	# a wrong expectation stops before <CR> and leaves the picker open
+	if out=$("$NV" open 'run.sh' 'no/such/file.go' 2>&1); then
+		fail "open fails on an unexpected candidate"
+	else
+		check "open fails on an unexpected candidate" "$out" "does not contain 'no/such/file.go'"
+	fi
+	check "open leaves the picker open on a mismatch" "$("$NV" state)" "\"picker\":\"$PICKER\""
+	"$NV" reset
+	expect "reset closes the picker after a mismatch" "$NV" wait 'no-picker' 5
+	# --key overrides the cached table
+	st=$("$NV" open 'sample' 'fixtures/sample.go' --key '<leader>ff' 2>&1) || true
+	check "open --key opens the file" "$st" 'sample.go"'
 	;;
 esac
 check "back in normal mode" "$("$NV" state)" '"mode":"n"'

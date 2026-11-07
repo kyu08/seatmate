@@ -47,6 +47,11 @@ moving (all print the resulting state as JSON)
   jump '<pattern>' ['<word>']
                           search with `/pattern`, then move with `w` until <cword> is <word>, then `zz`.
                           Use `\zs` in the pattern to land on the word directly
+  open '<query>' '<expected path>' [--key '<keys>']
+                          open a file through the picker: open it with the find_file key (from --key, the user's
+                          instructions or the cached action table; otherwise the installed picker's command), type
+                          the query, check that the selected candidate contains <expected path>, then <CR>. On a
+                          mismatch it prints the selection and the screen and leaves the picker open (exit 1)
   keys '<keys>'...        send keys in Vim notation (<leader>, <CR>, <Esc>, <C-o>, <Down>...)
   type '<text>'           type text one character at a time, literally (picker queries)
   reset                   close floats and pickers, return to normal mode
@@ -448,6 +453,67 @@ report_offscreen() {
 	fi
 }
 
+# find_file key from the user's instructions (they win) or the cached action table, without its note:
+# "find_file: <leader>p (telescope)" -> "<leader>p"
+find_file_key() {
+	local f line value
+	for f in "$CONFIG_FILE" "$CACHE_DIR/actions-$(keymaps_hash).md"; do
+		[ -f "$f" ] || continue
+		line=$(grep -m 1 '^find_file:' "$f" || true)
+		if [ -n "$line" ]; then
+			value=${line#find_file:}
+			value=${value#"${value%%[![:space:]]*}"}
+			echo "${value%% (*}"
+			return 0
+		fi
+	done
+	return 1
+}
+
+# Opening a file through the picker took five calls (keys, wait, type, screen, go), and the screen looked stuck while
+# the agent decided each next call. This does the same keys in one call.
+cmd_open() {
+	local query="" expected="" key="" sel n
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		--key)
+			key=${2:-}
+			shift 2
+			;;
+		*)
+			if [ -z "$query" ]; then query=$1; elif [ -z "$expected" ]; then expected=$1; fi
+			shift
+			;;
+		esac
+	done
+	if [ -z "$query" ] || [ -z "$expected" ]; then
+		die "open: expected '<query>' '<expected path>' [--key '<keys>']"
+	fi
+
+	[ -n "$key" ] || key=$(find_file_key) || key=$(call_lua picker_open_command)
+	[ -n "$key" ] || die "open: no picker is installed and there is no find_file key. Open the file with \`keys ':edit <path><CR>'\` or \`:find\` instead"
+	send_keys "$key" "$KEY_DELAY"
+	cmd_wait picker 5 >/dev/null 2>&1 || die "open: no picker opened after sending $key"
+	sleep 0.2
+	type_text "$query"
+
+	# Pickers filter asynchronously; give the list up to 3s to settle on the expected file
+	for n in $(seq 1 30); do
+		sel=$(call_lua picker_selection)
+		if [[ -n "$sel" && "$sel" == *"$expected"* ]]; then
+			# Let the user see which candidate is selected before it opens
+			sleep 0.7
+			cmd_go '<CR>'
+			return
+		fi
+		sleep 0.1
+	done
+	echo "selected: ${sel:-<nothing>}"
+	echo "--- screen"
+	mux_capture "$PANE"
+	die "open: the selected candidate does not contain '$expected'. The picker is still open: move to the right candidate with the picker's next-item key and \`go '<CR>'\`, or \`reset\`"
+}
+
 keymaps_hash() {
 	call_lua keymaps 0 1 | shasum | cut -c1-16
 }
@@ -507,6 +573,7 @@ main() {
 	actions) cmd_actions ;;
 	actions-save) cmd_actions_save "$1" ;;
 	go) cmd_go "$@" ;;
+	open) cmd_open "$@" ;;
 	jump) cmd_jump "$@" ;;
 	keys)
 		local k

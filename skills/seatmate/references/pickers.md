@@ -16,6 +16,7 @@ For a picker not in this list, use `seatmate-nv wait 'float'` and `seatmate-nv s
 - Type the query with `seatmate-nv type`, then check the candidates with `seatmate-nv screen` before choosing
 - Next/previous candidate: `<C-n>`/`<C-p>` in telescope, snacks.picker, fzf-lua and mini.pick by default. The user may have remapped them: check `seatmate-nv keymaps --all` or the picker's config if the cursor does not move
 - Choose with `seatmate-nv go '<CR>'`, close with `seatmate-nv reset`
+- For files, `seatmate-nv open '<query>' '<expected path>'` does all of this in one call. It reads the selected candidate from telescope and snacks.picker through their APIs, and from the line marked `▌`/`>`/`❯` in other pickers (fzf-lua)
 - To fix a typo, `seatmate-nv reset` and open the picker again. Clearing the prompt with keys is unreliable: `<C-u>` is often remapped (telescope uses it for preview scrolling in some configs), and fzf-lua's prompt is a terminal
 
 ## Commands when there is no mapping
