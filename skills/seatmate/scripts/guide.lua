@@ -52,7 +52,10 @@ local KEYWORDS = {
 
 local function ensure_hl()
 	vim.api.nvim_set_hl(0, "SeatmateNote", { default = true, link = "DiagnosticVirtualTextInfo" })
-	vim.api.nvim_set_hl(0, "SeatmateRange", { default = true, link = "Visual" })
+	-- The range is drawn in the sign column and the line numbers, never behind the code: a background colour
+	-- makes code hard to read with some colour schemes. Users can override these groups in their config.
+	vim.api.nvim_set_hl(0, "SeatmateRange", { default = true, link = "DiagnosticInfo" })
+	vim.api.nvim_set_hl(0, "SeatmateRangeNr", { default = true, link = "DiagnosticInfo" })
 end
 
 local function is_float(win)
@@ -224,9 +227,29 @@ end
 
 function M.hl(first, last)
 	ensure_hl()
-	local buf = vim.api.nvim_win_get_buf(code_win())
-	for l = tonumber(first), tonumber(last) do
-		vim.api.nvim_buf_set_extmark(buf, ns, l - 1, 0, { line_hl_group = "SeatmateRange", priority = 10 })
+	local win = code_win()
+	local buf = vim.api.nvim_win_get_buf(win)
+	local s, e = tonumber(first), tonumber(last)
+	-- A bracket in the sign column: ┌ │ └ for a range, ▶ for a single line
+	if vim.wo[win].signcolumn == "no" then
+		vim.wo[win].signcolumn = "auto"
+	end
+	for l = s, e do
+		local mark = "│"
+		if s == e then
+			mark = "▶"
+		elseif l == s then
+			mark = "┌"
+		elseif l == e then
+			mark = "└"
+		end
+		vim.api.nvim_buf_set_extmark(buf, ns, l - 1, 0, {
+			sign_text = mark,
+			sign_hl_group = "SeatmateRange",
+			number_hl_group = "SeatmateRangeNr",
+			-- Above git and diagnostic signs, so the bracket is not hidden when the sign column has one slot
+			priority = 200,
+		})
 	end
 	return true
 end
