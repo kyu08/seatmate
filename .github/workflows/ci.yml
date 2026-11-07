@@ -28,6 +28,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: rhysd/action-setup-vim@v1
+        # The action extracts into os.tmpdir() (/tmp) and renames into $HOME; on some runners they are different
+        # devices and the rename fails with EXDEV. runner.temp lives on the same disk as $HOME.
+        env:
+          TMPDIR: ${{ runner.temp }}
         with:
           neovim: true
           version: ${{ matrix.nvim }}

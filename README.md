@@ -24,7 +24,7 @@ It is made for two things:
 - The agent and Neovim sit in two panes of the same tmux window. seatmate finds the Neovim pane and connects to its RPC socket; nothing has to be configured in Neovim
 - It moves with your own keys. On first use it reads your keymaps (including lazy.nvim key specs and Lua callbacks) and works out which key opens files, jumps to definitions, shows references, and so on. The result is cached until your keymaps change
 - Keys are typed into the pane at a visible pace, so you see the picker open and narrow down the way it does when you use it yourself. Positions are checked over RPC after each move
-- Lines under discussion are highlighted and get a short note at the end of the line. Everything is removed when the tour ends
+- Lines under discussion are marked with a bracket in the sign column (the code itself keeps its colours) and get a short note at the end of the line. Everything is removed when the tour ends
 - Each step ends with an explanation in chat, and the agent waits for you before moving on, so you can ask questions along the way
 - Pickers: telescope, fzf-lua, snacks.picker and mini.pick are detected. Without any of them, seatmate falls back to built-in commands and the quickfix list
 

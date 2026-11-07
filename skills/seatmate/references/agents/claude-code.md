@@ -14,19 +14,9 @@ Installed as a plugin (`seatmate-nv` is on PATH through the plugin's `bin/`):
 }
 ```
 
-Installed by copying or linking the skill directory (called by full path):
+Installed by linking the skill directory: link `bin/seatmate-nv` into a directory on PATH as well, and use the same bare-name exception.
 
-```json
-{
-  "sandbox": {
-    "excludedCommands": [
-      "~/.claude/skills/seatmate/scripts/seatmate-nv",
-      "~/.claude/skills/seatmate/scripts/seatmate-nv *"
-    ]
-  }
-}
-```
-
+- When `seatmate-nv` is not on PATH and the skill falls back to the full path, the exception must match the exact text of the call. Claude Code spells the path out (`/Users/<name>/.claude/skills/seatmate/scripts/seatmate-nv`), and an entry written with `~` does not match it: the call then runs inside the sandbox and fails with `Operation not permitted`
 - Do not use the plugin's install path in an exception: it lives under a versioned cache directory and changes on every update
 - Exceptions match a bare command only. `seatmate-nv ... | head`, `seatmate-nv ... && seatmate-nv ...` or `VAR=x seatmate-nv ...` run inside the sandbox and fail to connect
 - Without the sandbox, nothing is needed

@@ -7,7 +7,7 @@ description: Walk the user through code in the nvim running in a neighbouring te
 Drive the nvim in the pane next to yours to show the user around the code, like a colleague borrowing their keyboard: "Look here. Now `gd` into this…". The user watches the nvim pane, so being able to follow what changed on screen matters more than getting there efficiently.
 
 ## Tools
-Everything goes through `seatmate-nv`. When it is on PATH (installed as a Claude Code plugin, or linked there by the user), call it by name. Otherwise call `scripts/seatmate-nv` in this skill's directory by its full path. Use the same form every time: sandbox exceptions are written for one of them.
+Everything goes through `seatmate-nv`. Call it by name first (`seatmate-nv connect`): it is on PATH when installed as a Claude Code plugin or linked there by the user, and sandbox exceptions are usually written for the bare name. Only if the shell reports `command not found`, call `scripts/seatmate-nv` in this skill's directory by its full path, and keep using that exact form: an exception written as `~/...` does not match the same path spelled out as `/Users/...`.
 
 `seatmate-nv` talks to the multiplexer and nvim over unix sockets, which agent sandboxes usually block. How to let it out depends on the agent: see `references/agents/<agent>.md`. Call `seatmate-nv` on its own: no pipes, redirects, `&&` or `;`. Sandbox exceptions usually match a bare command only, so anything else runs inside the sandbox and fails to connect.
 
@@ -23,7 +23,7 @@ Run `seatmate-nv help` for the full list. The ones used most:
 
 - `seatmate-nv go '<keys>'`: send keys that jump (`gd`, `gr`, `<C-o>`, `<CR>` in a picker). Waits until the cursor stops moving or a picker opens, then `zz`, and prints the state
 - `seatmate-nv jump '<pattern>' ['<word>']`: `/pattern<CR>`, then `w` until the word under the cursor is `<word>`, then `zz`. Put `\zs` before the target to land on it directly: `seatmate-nv jump 'Usecase\.\zsRun(' 'Run'`
-- `seatmate-nv annotate '<from>-<to>' '<line>:<note>'...`: clears the previous step's annotations, scrolls so the lines are visible, highlights, adds end-of-line notes, prints the state
+- `seatmate-nv annotate '<from>-<to>' '<line>:<note>'...`: clears the previous step's annotations, scrolls so the lines are visible, marks the ranges with a bracket in the sign column, adds end-of-line notes, prints the state
 - `seatmate-nv keys '<keys>'` / `seatmate-nv type '<text>'`: send keys in Vim notation / type text literally, one character at a time
 - `seatmate-nv state`: file, line, word under cursor, visible lines, mode, open picker, LSP clients
 - `seatmate-nv screen`: what the pane shows (picker candidates, hover contents, error messages)
