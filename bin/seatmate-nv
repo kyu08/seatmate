@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Entry point on PATH. Claude Code puts a plugin's bin/ on the Bash tool's PATH, which lets every agent call
+# `seatmate-nv` by a stable bare name; sandbox exceptions match command text, so a stable name is what they need.
+set -euo pipefail
+exec "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/skills/seatmate/scripts/seatmate-nv" "$@"

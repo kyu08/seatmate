@@ -1,0 +1,8 @@
+local common = dofile(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":h") .. "/common.lua")
+common.add("plenary.nvim")
+common.add("telescope.nvim")
+require("telescope").setup({})
+vim.keymap.set("n", "<leader>ff", function()
+	require("telescope.builtin").find_files()
+end, { desc = "Find files" })
+vim.keymap.set("n", "gr", "<cmd>lua require('telescope.builtin').lsp_references()<CR>")

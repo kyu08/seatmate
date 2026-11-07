@@ -1,0 +1,5 @@
+local common = dofile(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":h") .. "/common.lua")
+common.add("fzf-lua")
+require("fzf-lua").setup({})
+vim.keymap.set("n", "<leader>ff", "<cmd>FzfLua files<CR>", { desc = "Find files" })
+vim.keymap.set("n", "gr", "<cmd>FzfLua lsp_references<CR>")

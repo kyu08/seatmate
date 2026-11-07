@@ -1,0 +1,133 @@
+---
+name: seatmate
+description: Walk the user through code in the nvim running in a neighbouring terminal-multiplexer pane, one step at a time, the way a colleague would drive the user's own machine to show them around. Moves with the user's own keys (their picker, LSP jumps, lspsaga, diff views), annotates the lines being discussed, and explains in chat. Use this whenever the user wants to understand existing code or review a change (a colleague's PR, or code their coding agent just wrote) by looking at it in nvim, e.g. "show me in nvim", "walk me through how CreateUser reaches the DB", "guide me through this diff", "let's read this together", "review this branch with me in the editor", 「nvimで見せて」「処理の流れを追いながら説明して」「この差分をnvimでレビューしながら説明して」. Also use it when nvim is open next to the agent's pane and the user asks to "show" or "walk through" code, even without naming nvim.
+---
+
+# seatmate
+Drive the nvim in the pane next to yours to show the user around the code, like a colleague borrowing their keyboard: "Look here. Now `gd` into this…". The user watches the nvim pane, so being able to follow what changed on screen matters more than getting there efficiently.
+
+## Tools
+Everything goes through `seatmate-nv`. When it is on PATH (installed as a Claude Code plugin, or linked there by the user), call it by name. Otherwise call `scripts/seatmate-nv` in this skill's directory by its full path. Use the same form every time: sandbox exceptions are written for one of them.
+
+`seatmate-nv` talks to the multiplexer and nvim over unix sockets, which agent sandboxes usually block. How to let it out depends on the agent: see `references/agents/<agent>.md`. Call `seatmate-nv` on its own: no pipes, redirects, `&&` or `;`. Sandbox exceptions usually match a bare command only, so anything else runs inside the sandbox and fails to connect.
+
+Wrap every argument in single quotes. The shell otherwise eats `<CR>` as a redirect and `(` as a glob, and a half-sent key sequence leaves nvim in an unexpected state (e.g. `/` sent alone, then `<CR>` repeats the previous search).
+
+```bash
+seatmate-nv keys ':32<CR>' 'zz'        # good
+seatmate-nv keys :32<CR> zz            # broken: <CR> is a redirect
+seatmate-nv type 'Run('                # good
+```
+
+Run `seatmate-nv help` for the full list. The ones used most:
+
+- `seatmate-nv go '<keys>'`: send keys that jump (`gd`, `gr`, `<C-o>`, `<CR>` in a picker). Waits until the cursor stops moving or a picker opens, then `zz`, and prints the state
+- `seatmate-nv jump '<pattern>' ['<word>']`: `/pattern<CR>`, then `w` until the word under the cursor is `<word>`, then `zz`. Put `\zs` before the target to land on it directly: `seatmate-nv jump 'Usecase\.\zsRun(' 'Run'`
+- `seatmate-nv annotate '<from>-<to>' '<line>:<note>'...`: clears the previous step's annotations, scrolls so the lines are visible, highlights, adds end-of-line notes, prints the state
+- `seatmate-nv keys '<keys>'` / `seatmate-nv type '<text>'`: send keys in Vim notation / type text literally, one character at a time
+- `seatmate-nv state`: file, line, word under cursor, visible lines, mode, open picker, LSP clients
+- `seatmate-nv screen`: what the pane shows (picker candidates, hover contents, error messages)
+- `seatmate-nv wait '<cond>'`: `picker`, `no-picker`, `float`, `lsp`, `file:<substr>`, `line:<n>`, `cword:<word>`
+- `seatmate-nv reset`: close floats and pickers, back to normal mode. `seatmate-nv clear`: remove annotations
+
+`go`, `jump` and `annotate` each replace 3–6 separate calls. Prefer them: every call is a pause the user sits through.
+
+## Setup
+1. `seatmate-nv connect`
+   - Exit 2 means several panes run nvim. Pane numbers are on screen for 5 seconds; ask the user which one, then `seatmate-nv connect '<pane id>'`
+   - No nvim found: ask the user to open nvim in a pane next to this agent, then stop
+2. `seatmate-nv actions`. It prints this user's action table (which key does what), cached per keymap set, and then the user's instructions file if they have one
+   - `MISSING`: run `seatmate-nv keymaps`, build the table described in "Action table" below, save it with `seatmate-nv actions-save '<table>'`. This only happens again when the user's keymaps change
+   - User instructions: see "User instructions" below
+3. `seatmate-nv state`. If `modified` is true, the user has unsaved edits in that buffer: ask before navigating away
+4. Plan the route with your own tools (reading files, search, LSP, `git diff`) before touching nvim. Exploring in nvim makes the screen wander and the user loses track
+5. Post the route as a numbered list, e.g. "1. handler → 2. usecase → 3. domain service → 4. repository → 5. DB implementation"
+
+In a planning or read-only mode (e.g. Claude Code's plan mode), do steps 4–5 only and put the route in the plan; sending keys to nvim is not read-only. Start from step 1 after approval.
+
+## One step
+1. Move to the place (see "Moving visibly")
+2. `seatmate-nv annotate` the lines this step is about, with one short note on the key line (about 20 characters; the explanation goes in chat)
+3. Explain in chat. Start with where we are ("Step 2/5: `CreateUserUsecase.Run`"), then what this code does, why it matters, and what comes next
+4. Wait for the user. "next"/"ok" moves on. A question gets an answer, with a detour in nvim if that helps, then return to the route
+
+Show one place and one point per step. Several files in one step is too much to follow.
+
+## Moving visibly
+Move the way the user would, using the keys from the action table. Never set the cursor over RPC: the point is that the user sees how to get there.
+
+- Definitions, references, implementations, callers: `seatmate-nv go` with the action-table key. Seeing "`gd` takes you here" is part of what the user learns
+  - References and implementations open a picker when there are several results and jump directly when there is one. `seatmate-nv go` handles both: check `picker` in the printed state
+  - Right after a file opens, LSP may not be attached yet. `seatmate-nv wait 'lsp'` before the first LSP jump in a file; on timeout, say LSP is not running and move with search instead
+- A symbol on the current screen: `seatmate-nv jump` with `\zs`. Do not use `f`/`t`/`s` unless the action table says they are unmapped; they are often remapped to plugins (pounce, flash, hop, demicolon)
+- Another file: open the picker with the find-file key, `seatmate-nv wait 'picker'`, `seatmate-nv type` part of the path, `seatmate-nv screen` to check the first candidate is the right one, then `seatmate-nv go '<CR>'`. If it is not first, move with the picker's next-item key. A picker with no candidates ignores `<CR>`
+  - Choose the query from `git ls-files` output, not from memory. On a typo, `seatmate-nv reset` and open the picker again
+- Use the four LSP actions as illustrations, not only to move. They let the user see facts instead of taking your word for them:
+  - hover: show a type or signature you are talking about ("this returns `*User`, not `User`"), then `seatmate-nv reset`
+  - references: show who else uses a function before saying a change is safe or risky
+  - implementations: show the concrete type behind an interface the code calls
+  - definition: follow a call one level down when the explanation depends on what it does
+- Back to where we were: `seatmate-nv go '<C-o>'`
+- When something fails (`seatmate-nv state` or `seatmate-nv screen` shows something unexpected): `seatmate-nv reset` and retry. After two failures, tell the user what is happening and take another route
+
+## Action table
+Built once per keymap set from `seatmate-nv keymaps` and saved with `seatmate-nv actions-save`. One line per action, `action: keys (notes)`:
+
+```text
+picker: telescope (snacks is installed, but no keymap opens its picker)
+find_file: <leader>p
+document_symbols: <leader><leader>a
+workspace_symbols: <leader><leader>;
+grep_project: <leader>s
+definition: gd
+references: gr (jumps directly when there is one result)
+implementations: gi (jumps directly when there is one result)
+hover: K
+incoming_calls: <leader><leader>li
+outgoing_calls: <leader><leader>lo
+changed_files: <C-d>
+pr_diff: :PRDiffviewToggle<CR>
+working_tree_diff: :DiffviewOpen<CR>
+next_hunk: ]c
+back: <C-o>
+avoid: f (pounce.nvim), t (demicolon)
+```
+
+- `hover`, `definition`, `references` and `implementations` are required. Almost every user has them, and they are the most useful moves for showing code. When the user has not mapped one, use nvim's default (`K`, `grr`, `gri`; `gd` is not a default, so fall back to `<C-]>` or `:lua vim.lsp.buf.definition()<CR>`) and write that in the table
+- Find which picker the user actually uses from what their find-file and references keys call, not from what is installed
+- `seatmate-nv keymaps` shows what each mapping calls: rhs text, or the source location plus an excerpt for Lua callbacks. Read more of the source file when the excerpt is not enough. Use `seatmate-nv keymaps --all` if an action is missing from the filtered list
+- Keys of lazy.nvim plugins that are not loaded yet are listed separately; they work and load the plugin on first use
+- An action with no mapping uses a command instead: see `references/pickers.md`
+- List keys to avoid under `avoid`: built-in motions remapped to something else
+
+## User instructions
+Users can adjust this skill in `~/.config/seatmate/instructions.md` (`$XDG_CONFIG_HOME/seatmate/instructions.md`, or the path in `$SEATMATE_CONFIG`). The file is optional: everything works without it. `seatmate-nv actions` prints it after the action table.
+
+- Follow it over this file and over the action table. It is the user's own preference
+- Lines shaped like the action table (`find_file: <leader>ff`) replace those entries of the generated table. The table is regenerated when keymaps change, so corrections only persist here
+- `key_delay: <seconds>` and `type_delay: <seconds>` set the typing speed. `seatmate-nv` reads them itself; the environment variables `NV_KEY_DELAY` / `NV_TYPE_DELAY` win over them
+- Anything else is free-form guidance (step size, what to always show, language of notes, ...)
+
+When the user asks to change how tours behave from now on ("always show the tests too", "type slower"), offer to add it to this file rather than only adjusting the current session.
+
+## Reviewing a change
+For a colleague's PR or a coding agent's local changes.
+
+1. Get the whole picture with your own tools first (`git diff --stat`, `gh pr view`) and order the files for reading: callee before caller (domain → usecase → handler), or along the data flow
+2. Open the diff in nvim with the `pr_diff` / `working_tree_diff` / `changed_files` action
+3. One change per step. Say what changed, why it seems to have changed, and what to look at: possible bugs, missing tests, naming
+4. Put each concern on its line with `seatmate-nv annotate` (e.g. `'57:nil here?'`) and give the reason in chat. Make the confidence clear ("might", "worth checking whether this is intended")
+5. Finish with a numbered list of concerns the user can paste into review comments
+
+## Finishing
+After the last step, or when the user stops: `seatmate-nv clear` and `seatmate-nv reset`, then sum up in about three lines. Always clear, even when stopping halfway: leftover annotations get in the way of the user's own work.
+
+## Rules
+- Read only. Never edit or save (`:w`) files during a tour
+- Never discard the user's unsaved changes. If switching buffers fails with `E37`, ask the user
+- Chat carries the explanation; annotations are pointers. Long notes break the layout
+
+## References
+- `references/pickers.md`: picker behaviour and the command fallbacks when the user has no mapping or no picker
+- `references/mux/<name>.md`: notes for the terminal multiplexer in use (`tmux`)
+- `references/agents/<name>.md`: setup and wording specific to the coding agent running this skill (`claude-code`)

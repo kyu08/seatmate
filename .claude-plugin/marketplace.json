@@ -1,0 +1,13 @@
+{
+  "name": "seatmate",
+  "owner": {
+    "name": "kyu08"
+  },
+  "plugins": [
+    {
+      "name": "seatmate",
+      "source": "./",
+      "description": "Your seatmate for reading code. Drives the Neovim next to your agent to walk you through code and reviews, one step at a time."
+    }
+  ]
+}

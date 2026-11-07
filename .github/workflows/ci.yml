@@ -1,0 +1,38 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck -x bin/seatmate-nv skills/seatmate/scripts/seatmate-nv skills/seatmate/scripts/mux/*.sh tests/*.sh
+
+  e2e:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        nvim: [v0.10.4, stable]
+        picker: [none, telescope, fzf-lua, snacks]
+    name: e2e (nvim ${{ matrix.nvim }}, ${{ matrix.picker }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: ${{ matrix.nvim }}
+      - name: Install tmux, fzf and ripgrep
+        run: sudo apt-get update && sudo apt-get install -y tmux fzf ripgrep
+      - name: Clone picker plugins
+        run: tests/setup.sh
+      - name: Run tests
+        run: tests/run.sh ${{ matrix.picker }}

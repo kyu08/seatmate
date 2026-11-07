@@ -1,0 +1,468 @@
+-- Functions called by `seatmate-nv` over RPC (`luaeval('dofile(...).fn(...)')`).
+-- Annotations and highlights only use extmarks in the `seatmate` namespace, so `clear` removes all of them.
+local M = {}
+
+local ns = vim.api.nvim_create_namespace("seatmate")
+
+-- Filetype of the input/list buffer each picker opens. Used to tell whether a picker is open.
+-- telescope and snacks were checked against their sources. fzf-lua and mini.pick are from their docs and unverified.
+local PICKER_FILETYPES = {
+	TelescopePrompt = "telescope",
+	TelescopeResults = "telescope",
+	snacks_picker_input = "snacks",
+	snacks_picker_list = "snacks",
+	fzf = "fzf-lua",
+	minipick = "mini.pick",
+}
+
+-- Pickers we know how to detect. `mod` is the Lua module, `lazy` is the plugin name in lazy.nvim.
+local KNOWN_PICKERS = {
+	{ name = "telescope", mod = "telescope", lazy = { "telescope.nvim" } },
+	{ name = "fzf-lua", mod = "fzf-lua", lazy = { "fzf-lua" } },
+	{ name = "snacks", mod = "snacks", lazy = { "snacks.nvim" } },
+	{ name = "mini.pick", mod = "mini.pick", lazy = { "mini.pick", "mini.nvim" } },
+}
+
+-- Words that suggest a keymap is relevant to code reading. Used to shorten the keymap dump.
+local KEYWORDS = {
+	"telescope",
+	"fzf",
+	"snacks",
+	"pick",
+	"lspsaga",
+	"lsp",
+	"definition",
+	"reference",
+	"implementation",
+	"hover",
+	"symbol",
+	"grep",
+	"file",
+	"calls",
+	"diagnostic",
+	"diffview",
+	"gitsigns",
+	"hunk",
+	"git",
+	"hop",
+	"flash",
+	"leap",
+	"jump",
+}
+
+local function ensure_hl()
+	vim.api.nvim_set_hl(0, "SeatmateNote", { default = true, link = "DiagnosticVirtualTextInfo" })
+	vim.api.nvim_set_hl(0, "SeatmateRange", { default = true, link = "Visual" })
+end
+
+local function is_float(win)
+	return vim.api.nvim_win_get_config(win).relative ~= ""
+end
+
+local function open_picker()
+	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		local name = PICKER_FILETYPES[vim.bo[vim.api.nvim_win_get_buf(win)].filetype]
+		if name then
+			return name
+		end
+	end
+	local cur = vim.api.nvim_get_current_win()
+	if vim.bo[vim.api.nvim_win_get_buf(cur)].filetype == "qf" then
+		return "quickfix"
+	end
+	local mode = vim.api.nvim_get_mode().mode
+	if mode == "c" and vim.fn.pumvisible() == 1 then
+		return "cmdline-completion"
+	end
+	return nil
+end
+
+local function any_float()
+	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		if is_float(win) then
+			return true
+		end
+	end
+	return false
+end
+
+-- The last non-floating window. Points at the code window even while a picker or hover is open.
+local function code_win()
+	local cur = vim.api.nvim_get_current_win()
+	if not is_float(cur) then
+		return cur
+	end
+	local prev = vim.fn.win_getid(vim.fn.winnr("#"))
+	if prev ~= 0 and not is_float(prev) then
+		return prev
+	end
+	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		if not is_float(win) then
+			return win
+		end
+	end
+	return cur
+end
+
+local function cword()
+	return vim.api.nvim_win_call(code_win(), function()
+		return vim.fn.expand("<cword>")
+	end)
+end
+
+local function visible_range(win)
+	return vim.api.nvim_win_call(win, function()
+		return { vim.fn.line("w0"), vim.fn.line("w$") }
+	end)
+end
+
+function M.state()
+	local win = code_win()
+	local buf = vim.api.nvim_win_get_buf(win)
+	local cursor = vim.api.nvim_win_get_cursor(win)
+	local wins = {}
+	for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		local b = vim.api.nvim_win_get_buf(w)
+		table.insert(wins, {
+			file = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(b), ":."),
+			filetype = vim.bo[b].filetype,
+			float = is_float(w),
+			current = w == vim.api.nvim_get_current_win(),
+		})
+	end
+	local clients = {}
+	for _, c in ipairs(vim.lsp.get_clients({ bufnr = buf })) do
+		table.insert(clients, c.name)
+	end
+	return vim.json.encode({
+		file = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":."),
+		line = cursor[1],
+		col = cursor[2] + 1,
+		cword = cword(),
+		visible = visible_range(win),
+		height = vim.api.nvim_win_get_height(win),
+		modified = vim.bo[buf].modified,
+		mode = vim.api.nvim_get_mode().mode,
+		filetype = vim.bo[buf].filetype,
+		picker = open_picker() or vim.NIL,
+		float = any_float(),
+		lsp = clients,
+		windows = wins,
+	})
+end
+
+-- "file:line:col" of the code window. `seatmate-nv` polls this to know when a jump has finished.
+function M.pos()
+	local win = code_win()
+	local cursor = vim.api.nvim_win_get_cursor(win)
+	return vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win)) .. ":" .. cursor[1] .. ":" .. cursor[2]
+end
+
+local check
+
+-- --remote-expr prints booleans as v:true or 1, so return a string that bash can compare.
+function M.check(cond)
+	return tostring(check(cond))
+end
+
+check = function(cond)
+	if cond == "picker" then
+		return open_picker() ~= nil
+	elseif cond == "no-picker" then
+		return open_picker() == nil
+	elseif cond == "float" then
+		return any_float()
+	elseif cond == "lsp" then
+		-- Linters such as null-ls attach first, so wait for a client that can actually jump to definitions
+		return #vim.lsp.get_clients({
+			bufnr = vim.api.nvim_win_get_buf(code_win()),
+			method = "textDocument/definition",
+		}) > 0
+	elseif vim.startswith(cond, "file:") then
+		local name = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(code_win()))
+		return name:find(cond:sub(6), 1, true) ~= nil
+	elseif vim.startswith(cond, "line:") then
+		return vim.api.nvim_win_get_cursor(code_win())[1] == tonumber(cond:sub(6))
+	elseif vim.startswith(cond, "cword:") then
+		return cword() == cond:sub(7)
+	end
+	error("unknown condition: " .. cond)
+end
+
+function M.cword()
+	return cword()
+end
+
+-- Whether the current line of the code window matches a Vim regex. Used to tell whether a search landed.
+function M.line_matches(pattern)
+	local win = code_win()
+	local line = vim.api.nvim_buf_get_lines(
+		vim.api.nvim_win_get_buf(win),
+		vim.api.nvim_win_get_cursor(win)[1] - 1,
+		vim.api.nvim_win_get_cursor(win)[1],
+		false
+	)[1] or ""
+	return tostring(vim.fn.match(line, pattern) >= 0)
+end
+
+-- "<first> <last> <height>" of the code window, for `seatmate-nv annotate`.
+function M.view()
+	local win = code_win()
+	local r = visible_range(win)
+	return r[1] .. " " .. r[2] .. " " .. vim.api.nvim_win_get_height(win)
+end
+
+function M.note(line, text)
+	ensure_hl()
+	local buf = vim.api.nvim_win_get_buf(code_win())
+	vim.api.nvim_buf_set_extmark(buf, ns, tonumber(line) - 1, 0, {
+		virt_text = { { "  ◀ " .. text, "SeatmateNote" } },
+		virt_text_pos = "eol",
+	})
+	return true
+end
+
+function M.hl(first, last)
+	ensure_hl()
+	local buf = vim.api.nvim_win_get_buf(code_win())
+	for l = tonumber(first), tonumber(last) do
+		vim.api.nvim_buf_set_extmark(buf, ns, l - 1, 0, { line_hl_group = "SeatmateRange", priority = 10 })
+	end
+	return true
+end
+
+function M.clear()
+	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+		if vim.api.nvim_buf_is_loaded(buf) then
+			vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+		end
+	end
+	return true
+end
+
+function M.close_floats()
+	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		if is_float(win) and vim.api.nvim_win_is_valid(win) then
+			pcall(vim.api.nvim_win_close, win, true)
+		end
+	end
+	if vim.api.nvim_get_mode().mode ~= "n" then
+		vim.cmd("stopinsert")
+	end
+	return true
+end
+
+function M.leader()
+	return vim.g.mapleader or "\\"
+end
+
+function M.version_ok()
+	return tostring(vim.fn.has("nvim-0.10") == 1)
+end
+
+-- "<file>:<line> <excerpt of the body>". Keymaps defined as Lua functions have no rhs text, so the body is the
+-- only way to tell what they do (e.g. which picker they open).
+local function fn_source(fn)
+	local info = debug.getinfo(fn, "S")
+	local src = info.source:gsub("^@", "")
+	local loc = vim.fn.fnamemodify(src, ":~") .. ":" .. info.linedefined
+	local f = io.open(src, "r")
+	if not f or info.linedefined <= 0 then
+		return loc
+	end
+	local body, n = {}, 0
+	for line in f:lines() do
+		n = n + 1
+		if n > info.linedefined and n < info.lastlinedefined then
+			line = line:gsub("%-%-.*$", ""):gsub("^%s+", "")
+			if line ~= "" then
+				table.insert(body, line)
+			end
+		end
+		if n >= info.lastlinedefined then
+			break
+		end
+	end
+	f:close()
+	local excerpt = table.concat(body, " ")
+	if #excerpt > 120 then
+		excerpt = excerpt:sub(1, 120) .. "…"
+	end
+	return excerpt ~= "" and (loc .. " " .. excerpt) or loc
+end
+
+local function relevant(lhs, text)
+	if lhs:find("<Plug>", 1, true) then
+		return false
+	end
+	-- Short keys without a leader override built-in motions (e.g. `f` mapped to hop.nvim), so always keep them.
+	if #lhs <= 2 and not lhs:find(" ", 1, true) then
+		return true
+	end
+	text = text:lower()
+	for _, k in ipairs(KEYWORDS) do
+		if text:find(k, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function installed_pickers()
+	local lazy_names = {}
+	local ok, cfg = pcall(require, "lazy.core.config")
+	if ok then
+		for name in pairs(cfg.plugins) do
+			lazy_names[name] = true
+		end
+	end
+	local result = {}
+	for _, p in ipairs(KNOWN_PICKERS) do
+		local found = package.loaded[p.mod] ~= nil
+			or #vim.api.nvim_get_runtime_file("lua/" .. p.mod:gsub("%.", "/") .. "/init.lua", false) > 0
+			or #vim.api.nvim_get_runtime_file("lua/" .. p.mod:gsub("%.", "/") .. ".lua", false) > 0
+		for _, n in ipairs(p.lazy) do
+			found = found or lazy_names[n] == true
+		end
+		if found then
+			table.insert(result, p.name)
+		end
+	end
+	return result
+end
+
+-- Writes lhs the way a user would type it: leading leader characters become <leader>, the rest keytrans().
+local function readable_lhs(lhs, leader)
+	local prefix = ""
+	while leader ~= "" and vim.startswith(lhs, leader) do
+		prefix = prefix .. "<leader>"
+		lhs = lhs:sub(#leader + 1)
+	end
+	-- nvim_get_keymap already returns the rest in Vim notation (<C-D>), so leave it as is
+	return prefix .. lhs
+end
+
+local function shorten(s, n)
+	s = (s or ""):gsub("%s+", " ")
+	if #s > n then
+		return s:sub(1, n) .. "…"
+	end
+	return s
+end
+
+-- Everything Claude needs to work out which key does what in this user's nvim, as compact text.
+-- `all` = "1" disables the keyword filter. `global_only` = "1" leaves out buffer-local maps; `seatmate-nv` hashes that output
+-- to key the action cache, so the cache does not change with the filetype of the current buffer.
+function M.keymaps(all, global_only)
+	all = all == "1"
+	global_only = global_only == "1"
+	local leader = M.leader()
+	local buf = vim.api.nvim_win_get_buf(code_win())
+	local lines = {
+		"leader: " .. vim.fn.keytrans(leader),
+		"pickers installed: " .. table.concat(installed_pickers(), ", "),
+		"",
+		"# normal-mode keymaps (lhs<TAB>desc | rhs or callback source)",
+	}
+
+	local function what(desc, rhs, callback)
+		local parts = {}
+		if desc and desc ~= "" then
+			table.insert(parts, desc)
+		end
+		if rhs and rhs ~= "" then
+			table.insert(parts, rhs)
+		elseif callback then
+			table.insert(parts, callback)
+		end
+		return shorten(table.concat(parts, " | "), 200)
+	end
+
+	local function add(m, scope)
+		-- Built-in default mappings (`Y`, `&`, ...) document themselves as ":help ..."
+		if m.desc and vim.startswith(m.desc, ":help") then
+			return
+		end
+		local cb = m.callback and fn_source(m.callback) or nil
+		-- nvim's own default mappings (`[q`, `]b`, ...) are defined in the runtime, not by the user. Keep the LSP ones
+		-- (`grr`, `gri`, `K`, ...): they are what hover/references/implementations fall back to when the user has
+		-- not mapped their own
+		if
+			m.callback
+			and debug.getinfo(m.callback, "S").source:match("^@?vim/")
+			and not (m.desc or ""):find("lsp", 1, true)
+		then
+			return
+		end
+		-- which-key registers prefix triggers that only open its popup
+		if m.desc and vim.startswith(m.desc, "which-key-trigger") then
+			return
+		end
+		local text = what(m.desc, m.rhs, cb)
+		if all or relevant(m.lhs, text) then
+			table.insert(lines, readable_lhs(m.lhs, leader) .. "\t" .. text .. (scope == "buffer" and " [buffer]" or ""))
+		end
+	end
+	for _, m in ipairs(vim.api.nvim_get_keymap("n")) do
+		add(m, "global")
+	end
+	if not global_only then
+		for _, m in ipairs(vim.api.nvim_buf_get_keymap(buf, "n")) do
+			add(m, "buffer")
+		end
+	end
+
+	-- lazy.nvim registers a stub keymap for plugins that are not loaded yet; the real rhs is only in the spec.
+	-- Loaded plugins already show up above, so only list the ones not loaded yet.
+	local ok, cfg = pcall(require, "lazy.core.config")
+	if ok then
+		local pending = {}
+		for name, p in pairs(cfg.plugins) do
+			if not (p._ and p._.loaded) and type(p.keys) == "table" then
+				for _, k in ipairs(p.keys) do
+					local lhs, rhs, cb, desc, mode
+					if type(k) == "string" then
+						lhs, mode = k, "n"
+					elseif type(k) == "table" then
+						lhs, desc, mode = k[1], k.desc, k.mode or "n"
+						if type(k[2]) == "string" then
+							rhs = k[2]
+						elseif type(k[2]) == "function" then
+							cb = fn_source(k[2])
+						end
+					end
+					if type(mode) == "table" then
+						mode = vim.tbl_contains(mode, "n") and "n" or ""
+					end
+					if lhs and mode == "n" then
+						local text = what(desc, rhs, cb)
+						if all or relevant(lhs, name .. " " .. text) then
+							table.insert(pending, lhs .. "\t" .. text .. " [" .. name .. ", not loaded yet]")
+						end
+					end
+				end
+			end
+		end
+		if #pending > 0 then
+			table.sort(pending)
+			table.insert(lines, "")
+			table.insert(lines, "# keys of lazy.nvim plugins not loaded yet (lhs as written in the spec)")
+			vim.list_extend(lines, pending)
+		end
+	end
+
+	local cmds = {}
+	for name, c in pairs(vim.api.nvim_get_commands({ builtin = false })) do
+		local def = shorten(c.definition, 100)
+		if all or relevant("<long>", name .. " " .. def) then
+			table.insert(cmds, name .. "\t" .. def)
+		end
+	end
+	table.sort(cmds)
+	table.insert(lines, "")
+	table.insert(lines, "# user commands (name<TAB>definition)")
+	vim.list_extend(lines, cmds)
+	return table.concat(lines, "\n")
+end
+
+return M

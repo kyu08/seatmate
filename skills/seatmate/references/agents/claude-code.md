@@ -1,0 +1,37 @@
+# Claude Code
+Setup and wording specific to running seatmate in Claude Code.
+
+## Sandbox
+When the Bash sandbox is on, `seatmate-nv` cannot reach the tmux socket or nvim's RPC socket (`Operation not permitted`). Add it to `sandbox.excludedCommands` in `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`), once without and once with arguments. Exceptions match the command text, so write it the way the skill calls it.
+
+Installed as a plugin (`seatmate-nv` is on PATH through the plugin's `bin/`):
+
+```json
+{
+  "sandbox": {
+    "excludedCommands": ["seatmate-nv", "seatmate-nv *"]
+  }
+}
+```
+
+Installed by copying or linking the skill directory (called by full path):
+
+```json
+{
+  "sandbox": {
+    "excludedCommands": [
+      "~/.claude/skills/seatmate/scripts/seatmate-nv",
+      "~/.claude/skills/seatmate/scripts/seatmate-nv *"
+    ]
+  }
+}
+```
+
+- Do not use the plugin's install path in an exception: it lives under a versioned cache directory and changes on every update
+- Exceptions match a bare command only. `seatmate-nv ... | head`, `seatmate-nv ... && seatmate-nv ...` or `VAR=x seatmate-nv ...` run inside the sandbox and fail to connect
+- Without the sandbox, nothing is needed
+
+## Tools and modes
+- Plan mode: sending keys to nvim is not read-only. Plan the route, write it in the plan, start `seatmate-nv connect` after approval
+- Reading files and searching: use Read and Grep to plan the route before touching nvim
+- Output from `seatmate-nv keymaps --all` can exceed the tool output limit; Claude Code then saves it to a file and shows a preview. Read that file in parts

@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# End-to-end tests for seatmate-nv. Starts a private tmux server with an "agent" pane and an nvim pane, then drives
+# nvim through seatmate-nv exactly as the skill does.
+#
+# usage: tests/run.sh <picker>    picker: none | telescope | fzf-lua | snacks
+# Run tests/setup.sh first to clone the picker plugins.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PICKER=${1:-none}
+NV="$ROOT/bin/seatmate-nv"
+FIXTURE="$ROOT/tests/fixtures/sample.go"
+INIT="$ROOT/tests/init/$PICKER.lua"
+[ -f "$INIT" ] || {
+	echo "unknown picker: $PICKER" >&2
+	exit 2
+}
+
+WORK=$(mktemp -d)
+SERVER="seatmate-test-$$"
+export XDG_CACHE_HOME="$WORK/cache"
+export SEATMATE_CONFIG="$WORK/instructions.md"
+export NV_KEY_DELAY=0.02 NV_TYPE_DELAY=0.02
+
+tm() { tmux -L "$SERVER" -f /dev/null "$@"; }
+
+cleanup() {
+	tm kill-server 2>/dev/null || true
+	rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+PASS=0
+FAIL=0
+pass() {
+	PASS=$((PASS + 1))
+	echo "ok   $1"
+}
+fail() {
+	FAIL=$((FAIL + 1))
+	echo "FAIL $1"
+	[ -n "${2:-}" ] && printf '     %s\n' "$2"
+	return 0
+}
+# expect <name> <command...>: the command succeeds; prints the nvim state on failure
+expect() {
+	local name=$1
+	shift
+	if "$@" >/dev/null 2>&1; then pass "$name"; else fail "$name" "$("$NV" state)"; fi
+}
+# check <name> <haystack> <needle>
+check() {
+	if [[ "$2" == *"$3"* ]]; then pass "$1"; else fail "$1" "expected to contain: $3 | got: ${2:0:300}"; fi
+}
+
+# The agent pane is a plain shell; seatmate-nv runs from this script but pretends to be inside it via TMUX/TMUX_PANE
+tm new-session -d -s t -x 220 -y 20 -c "$ROOT" "sh"
+AGENT=$(tm display-message -p -t t '#{pane_id}')
+NVIM_PANE=$(tm split-window -h -P -F '#{pane_id}' -t t -c "$ROOT" "nvim -u '$INIT' '$FIXTURE'")
+TMUX="$(tm display-message -p '#{socket_path}'),$(tm display-message -p '#{pid}'),0"
+export TMUX
+export TMUX_PANE="$AGENT"
+
+echo "# picker=$PICKER nvim=$(nvim --version | head -1)"
+
+# 1. connect: wait until nvim has started and created its socket
+out=""
+for _ in $(seq 1 50); do
+	if out=$("$NV" connect 2>&1); then break; fi
+	sleep 0.2
+done
+check "connect finds the nvim pane" "$out" "pane=$NVIM_PANE"
+
+# 2. state
+st=$("$NV" state)
+check "state reports the file" "$st" '"file":"tests/fixtures/sample.go"'
+check "state reports normal mode" "$st" '"mode":"n"'
+
+# 3. keys
+"$NV" keys ':11<CR>'
+expect "keys moves the cursor" "$NV" wait 'line:11' 3
+
+# 4. jump with \zs lands on the word
+st=$("$NV" jump 'func (c \*Calculator) \zsSub' 'Sub' 2>&1) || true
+check "jump lands on the word" "$st" '"cword":"Sub"'
+check "jump lands on the line" "$st" '"line":17'
+
+# 5. jump fails loudly on a missing pattern
+if "$NV" jump 'NoSuchThing' >/dev/null 2>&1; then fail "jump reports a missing pattern"; else pass "jump reports a missing pattern"; fi
+"$NV" reset
+
+# 6. go waits for the jump and returns the state
+st=$("$NV" go 'G' 2>&1) || true
+check "go G reaches the last line" "$st" '"line":32'
+st=$("$NV" go '<C-o>' 2>&1) || true
+check "go <C-o> jumps back" "$st" '"line":17'
+
+# 7. annotate scrolls, highlights and notes; clear removes everything
+count_marks() {
+	"$NV" expr "luaeval('#vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace(\"seatmate\"), 0, -1, {})')"
+}
+"$NV" annotate '1-2' '1:package line' >/dev/null
+check "annotate adds highlights and a note" "$(count_marks)" "3"
+st=$("$NV" state)
+check "annotate scrolls the lines into view" "$st" '"visible":[1,'
+"$NV" clear
+check "clear removes all annotations" "$(count_marks)" "0"
+
+# 8. keymaps
+km=$("$NV" keymaps)
+check "keymaps reports the leader" "$km" "leader: <Space>"
+if [ "$PICKER" = "none" ]; then
+	check "keymaps reports no picker" "$km" "pickers installed: "$'\n'
+else
+	check "keymaps reports the installed picker" "$km" "pickers installed: $PICKER"
+	check "keymaps lists the find-file mapping" "$km" "<leader>ff"
+fi
+
+# 9. action cache and user instructions
+check "actions is missing before saving" "$("$NV" actions)" "MISSING"
+"$NV" actions-save 'find_file: <leader>ff' >/dev/null
+check "actions returns the saved table" "$("$NV" actions)" "find_file: <leader>ff"
+printf 'key_delay: 0.02\nAlways show tests too.\n' >"$SEATMATE_CONFIG"
+check "actions appends user instructions" "$("$NV" actions)" "Always show tests too."
+
+# 10. picker detection
+case "$PICKER" in
+none)
+	"$NV" keys ':copen<CR>'
+	expect "quickfix counts as a picker" "$NV" wait 'picker' 3
+	"$NV" keys ':cclose<CR>'
+	;;
+*)
+	"$NV" keys '<leader>ff'
+	expect "wait picker sees the picker open" "$NV" wait 'picker' 5
+	check "state names the picker" "$("$NV" state)" "\"picker\":\"$PICKER\""
+	"$NV" type 'sample'
+	sleep 1
+	check "screen shows the picker candidates" "$("$NV" screen)" "sample.go"
+	"$NV" reset
+	expect "reset closes the picker" "$NV" wait 'no-picker' 5
+	;;
+esac
+check "back in normal mode" "$("$NV" state)" '"mode":"n"'
+
+# 11. several nvim panes: connect asks which one
+SECOND=$(tm split-window -v -P -F '#{pane_id}' -t "$NVIM_PANE" -c "$ROOT" "nvim -u '$INIT' '$FIXTURE'")
+sleep 1.5
+set +e
+out=$("$NV" connect 2>&1)
+code=$?
+set -e
+if [ "$code" -eq 2 ]; then pass "connect exits 2 with several nvim panes"; else fail "connect exits 2 with several nvim panes" "exit $code: $out"; fi
+check "connect lists both panes" "$out" "pane id=$SECOND"
+check "connect to a chosen pane" "$("$NV" connect "$SECOND" 2>&1)" "pane=$SECOND"
+
+echo "# $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

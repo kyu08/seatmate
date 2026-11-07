@@ -1,0 +1,467 @@
+#!/usr/bin/env bash
+# Drives the nvim running in a neighbouring pane: keys go through the terminal multiplexer so the user sees
+# exactly what would happen if they typed them, and state is read over nvim's RPC socket.
+#
+# Agent sandboxes usually block the multiplexer and nvim sockets. Let `seatmate-nv` run outside the sandbox as described in
+# references/agents/<agent>.md, and always call it on its own (no pipes, redirects or `&&`): sandbox exceptions
+# usually match a bare command only.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+GUIDE_LUA="$SCRIPT_DIR/guide.lua"
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/seatmate"
+# Optional, user-written. Free-form instructions for the agent, plus a few settings read here (`key_delay: 0.2`).
+CONFIG_FILE="${SEATMATE_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/seatmate/instructions.md}"
+
+config_value() {
+	[ -f "$CONFIG_FILE" ] || return 0
+	sed -n "s/^$1:[[:space:]]*\([0-9.]*\)[[:space:]]*$/\1/p" "$CONFIG_FILE" | tail -n 1
+}
+
+# Environment variables win over the config file, which wins over the defaults
+KEY_DELAY="${NV_KEY_DELAY:-$(config_value key_delay)}"
+KEY_DELAY="${KEY_DELAY:-0.15}"
+TYPE_DELAY="${NV_TYPE_DELAY:-$(config_value type_delay)}"
+TYPE_DELAY="${TYPE_DELAY:-0.06}"
+
+die() {
+	echo "seatmate-nv: $*" >&2
+	exit 1
+}
+
+usage() {
+	cat <<'EOF'
+usage: seatmate-nv <command> [args...]   (quote every argument with single quotes)
+
+connection
+  connect [pane]          find the nvim pane in this window and remember it. With several candidates, shows pane
+                          numbers on screen, lists them and exits 2; then run `seatmate-nv connect <pane id>`
+  keymaps [--all]         dump keymaps, lazy.nvim key specs, user commands and installed pickers as JSON
+  actions                 print the cached action table for the current keymaps (or MISSING), followed by the
+                          user's instructions file when it exists
+  actions-save '<text>'   cache the action table for the current keymaps
+
+moving (all print the resulting state as JSON)
+  go '<keys>'             send keys that jump (gd, gr, gi, <C-o>...), wait until the jump finishes or a picker
+                          opens, then `zz`
+  jump '<pattern>' ['<word>']
+                          search with `/pattern`, then move with `w` until <cword> is <word>, then `zz`.
+                          Use `\zs` in the pattern to land on the word directly
+  keys '<keys>'...        send keys in Vim notation (<leader>, <CR>, <Esc>, <C-o>, <Down>...)
+  type '<text>'           type text one character at a time, literally (picker queries)
+  reset                   close floats and pickers, return to normal mode
+
+showing
+  annotate '<range>'... '<line>:<note>'...
+                          clear previous annotations, scroll so the lines are visible, highlight ranges
+                          (`12-20` or `12`) and put notes at line ends
+  clear                   remove all annotations
+
+reading
+  state                   file, line, cword, visible range, mode, picker, LSP clients, windows as JSON
+  screen                  text currently shown in the nvim pane
+  wait <cond> [sec]       wait until cond holds: picker | no-picker | float | lsp | file:<substr> | line:<n> |
+                          cword:<word>
+  expr '<vimscript>'      evaluate an expression in nvim
+EOF
+}
+
+load_mux() {
+	local name=${NV_MUX:-}
+	if [ -z "$name" ]; then
+		# Add a line here when adding a backend under scripts/mux/.
+		if [ -n "${TMUX:-}" ]; then
+			name=tmux
+		fi
+	fi
+	[ -n "$name" ] || die "not running inside a supported terminal multiplexer (supported: tmux)"
+	[ -f "$SCRIPT_DIR/mux/$name.sh" ] || die "no backend for multiplexer: $name"
+	# shellcheck source=/dev/null
+	source "$SCRIPT_DIR/mux/$name.sh"
+	mux_detect || die "the $name backend could not find the current pane"
+	MUX=$name
+}
+
+cache_file() {
+	local win
+	win=$(mux_window)
+	echo "${TMPDIR:-/tmp}/seatmate-${MUX}-${win//[^a-zA-Z0-9]/}"
+}
+
+descendants() {
+	local pid=$1 child
+	echo "$pid"
+	for child in $(pgrep -P "$pid" 2>/dev/null || true); do
+		descendants "$child"
+	done
+}
+
+# nvim creates its RPC socket at stdpath("run")/nvim.<pid>.0 unless started with --listen.
+find_socket_default() {
+	local pid=$1 dir
+	for dir in "${TMPDIR:-/tmp}"/nvim."$USER"/* "${XDG_RUNTIME_DIR:-/nonexistent}"/nvim."$USER"/* \
+		/tmp/nvim."$USER"/*; do
+		if [ -S "$dir/nvim.$pid.0" ]; then
+			echo "$dir/nvim.$pid.0"
+			return 0
+		fi
+	done
+	return 1
+}
+
+# Sockets set with --listen live anywhere, so ask the OS which unix sockets the process has open.
+find_socket_lsof() {
+	local pid=$1 path
+	command -v lsof >/dev/null 2>&1 || return 1
+	while IFS= read -r path; do
+		if [ -S "$path" ] && nvim --server "$path" --remote-expr 'v:servername' >/dev/null 2>&1; then
+			echo "$path"
+			return 0
+		fi
+	done < <(lsof -a -U -p "$pid" -Fn 2>/dev/null | sed -n 's/^n//p')
+	return 1
+}
+
+save_connection() {
+	printf '%s\n%s\n' "$1" "$2" >"$(cache_file)"
+	PANE=$1
+	SOCK=$2
+	[ "$(call_lua version_ok)" = "true" ] || die "nvim 0.10 or later is required"
+	echo "connected: pane=$1 socket=$2"
+}
+
+cmd_connect() {
+	local want=${1:-} self pane pid idx cmd p sock
+	local -a found=()
+	self=$(mux_self_pane)
+
+	if [ -n "${NV_SOCKET:-}" ]; then
+		[ -S "$NV_SOCKET" ] || die "NV_SOCKET is not a socket: $NV_SOCKET"
+		local nvim_pid
+		nvim_pid=$(nvim --server "$NV_SOCKET" --remote-expr 'getpid()')
+		while read -r pane pid idx cmd; do
+			if descendants "$pid" | grep -qx "$nvim_pid"; then
+				save_connection "$pane" "$NV_SOCKET"
+				return
+			fi
+		done < <(mux_list_panes)
+		die "no pane in this window runs the nvim behind NV_SOCKET"
+	fi
+
+	# Do not rely on the pane's command name: nvim may be started through a wrapper.
+	# A pane is a candidate when one of its processes has an nvim RPC socket.
+	while read -r pane pid idx cmd; do
+		[ "$pane" = "$self" ] && continue
+		[ -n "$want" ] && [ "$pane" != "$want" ] && [ "$idx" != "$want" ] && continue
+		for p in $(descendants "$pid"); do
+			if sock=$(find_socket_default "$p") || sock=$(find_socket_lsof "$p"); then
+				found+=("$pane $idx $cmd $sock")
+				break
+			fi
+		done
+	done < <(mux_list_panes)
+
+	if [ ${#found[@]} -eq 0 ]; then
+		die "no nvim found in the other panes of this window. Open nvim in a pane next to the agent, or set NV_SOCKET"
+	fi
+	if [ ${#found[@]} -gt 1 ]; then
+		mux_show_pane_numbers
+		echo "several nvim panes found (pane numbers are shown on screen for 5 seconds):"
+		local f
+		for f in "${found[@]}"; do
+			read -r pane idx cmd sock <<<"$f"
+			echo "  pane id=$pane number=$idx command=$cmd"
+		done
+		echo "ask the user which one to use, then run: seatmate-nv connect '<pane id>'"
+		exit 2
+	fi
+	read -r pane idx cmd sock <<<"${found[0]}"
+	save_connection "$pane" "$sock"
+}
+
+load_connection() {
+	local f
+	f=$(cache_file)
+	if [ -f "$f" ]; then
+		PANE=$(sed -n 1p "$f")
+		SOCK=$(sed -n 2p "$f")
+		if [ -S "$SOCK" ] && mux_pane_alive "$PANE"; then
+			return
+		fi
+	fi
+	# nvim was restarted or never connected
+	cmd_connect >/dev/null
+}
+
+remote_expr() {
+	nvim --server "$SOCK" --remote-expr "$1"
+}
+
+# Vim single-quoted string literal
+vquote() {
+	local s=${1//\'/\'\'}
+	printf "'%s'" "$s"
+}
+
+call_lua() {
+	local fn=$1
+	shift
+	local list="" a
+	for a in "$@"; do
+		list+="$(vquote "$a"),"
+	done
+	remote_expr "luaeval('dofile(_A[1]).' . $(vquote "$fn") . '(unpack(_A, 2))', [$(vquote "$GUIDE_LUA"), ${list}])"
+}
+
+LEADER=""
+send_leader() {
+	[ -n "$LEADER" ] || LEADER=$(call_lua leader)
+	if [ "$LEADER" = " " ]; then
+		mux_send_special "$PANE" space
+	else
+		mux_send_literal "$PANE" "$LEADER"
+	fi
+}
+
+# Sends keys written in Vim notation. Text inside <...> is a special key when the backend knows it.
+send_keys() {
+	local s=$1 delay=$2 i=0 len=${#1} ch rest token
+	while [ "$i" -lt "$len" ]; do
+		ch=${s:$i:1}
+		if [ "$ch" = "<" ]; then
+			rest=${s:$i}
+			if [[ "$rest" =~ ^\<([^\<\>]+)\> ]]; then
+				token=${BASH_REMATCH[1]}
+				if [ "$(printf '%s' "$token" | tr '[:upper:]' '[:lower:]')" = "leader" ]; then
+					send_leader
+					i=$((i + ${#token} + 2))
+					sleep "$delay"
+					continue
+				fi
+				if mux_send_special "$PANE" "$token"; then
+					i=$((i + ${#token} + 2))
+					sleep "$delay"
+					continue
+				fi
+			fi
+		fi
+		mux_send_literal "$PANE" "$ch"
+		i=$((i + 1))
+		sleep "$delay"
+	done
+}
+
+type_text() {
+	local s=$1 i=0
+	while [ "$i" -lt "${#s}" ]; do
+		mux_send_literal "$PANE" "${s:$i:1}"
+		i=$((i + 1))
+		sleep "$TYPE_DELAY"
+	done
+}
+
+cmd_wait() {
+	local cond=$1 timeout=${2:-5} n=0 max
+	max=$(awk "BEGIN{print int($timeout * 10)}")
+	while true; do
+		if [ "$(call_lua check "$cond")" = "true" ]; then
+			echo "ok: $cond"
+			return 0
+		fi
+		if [ "$n" -ge "$max" ]; then
+			echo "timeout: $cond (${timeout}s)" >&2
+			return 1
+		fi
+		sleep 0.1
+		n=$((n + 1))
+	done
+}
+
+# Sends jump keys and waits until the cursor stops moving. LSP jumps are asynchronous, and the buffer can switch
+# before the cursor reaches the target line, so a single check right after the switch is not enough.
+cmd_go() {
+	local before last p stable=0 n=0 picker_before
+	before=$(call_lua pos)
+	last=$before
+	# When choosing from an open picker (`seatmate-nv go '<CR>'`), the picker is still open for a moment after the key,
+	# so only treat "a picker is open" as the result when none was open before.
+	picker_before=$(call_lua check picker)
+	send_keys "$*" "$KEY_DELAY"
+	while [ "$n" -lt 60 ]; do
+		sleep 0.1
+		n=$((n + 1))
+		if [ "$picker_before" = "false" ] && [ "$(call_lua check picker)" = "true" ]; then
+			# More than one candidate: the picker is open and the caller chooses
+			call_lua state
+			return 0
+		fi
+		p=$(call_lua pos)
+		if [ "$p" != "$before" ] && [ "$p" = "$last" ]; then
+			stable=$((stable + 1))
+			if [ "$stable" -ge 2 ]; then
+				send_keys "zz" "$KEY_DELAY"
+				call_lua state
+				return 0
+			fi
+		else
+			stable=0
+		fi
+		last=$p
+	done
+	call_lua state
+	die "the cursor did not move within 6s (no definition/implementation found, or LSP not ready)"
+}
+
+cmd_jump() {
+	local pattern=$1 word=${2:-} i
+	send_keys "/" "$KEY_DELAY"
+	type_text "$pattern"
+	send_keys "<CR>" "$KEY_DELAY"
+	sleep 0.1
+	if [ "$(call_lua line_matches "$pattern")" != "true" ]; then
+		call_lua state
+		die "pattern not found: $pattern"
+	fi
+	if [ -n "$word" ]; then
+		for i in 1 2 3 4 5 6 7 8 9 10; do
+			[ "$(call_lua cword)" = "$word" ] && break
+			send_keys "w" "$KEY_DELAY"
+		done
+		if [ "$(call_lua cword)" != "$word" ]; then
+			call_lua state
+			die "landed on the line but could not reach the word: $word"
+		fi
+	fi
+	send_keys "zz" "$KEY_DELAY"
+	call_lua state
+}
+
+cmd_annotate() {
+	local a min=0 max=0 first last height s e
+	local -a ranges=() notes=()
+	for a in "$@"; do
+		if [[ "$a" =~ ^([0-9]+)-([0-9]+)$ ]]; then
+			s=${BASH_REMATCH[1]}
+			e=${BASH_REMATCH[2]}
+		elif [[ "$a" =~ ^([0-9]+)$ ]]; then
+			s=${BASH_REMATCH[1]}
+			e=$s
+		elif [[ "$a" =~ ^([0-9]+):(.*)$ ]]; then
+			s=${BASH_REMATCH[1]}
+			e=$s
+			notes+=("$a")
+		else
+			die "annotate: expected '<start>-<end>', '<line>' or '<line>:<note>', got: $a"
+		fi
+		[[ "$a" =~ ^[0-9]+(-[0-9]+)?$ ]] && ranges+=("$s $e")
+		if [ "$min" -eq 0 ] || [ "$s" -lt "$min" ]; then min=$s; fi
+		if [ "$e" -gt "$max" ]; then max=$e; fi
+	done
+	[ "$min" -gt 0 ] || die "annotate: nothing to annotate"
+
+	call_lua clear >/dev/null
+	read -r first last height <<<"$(call_lua view)"
+	if [ "$min" -lt "$first" ] || [ "$max" -gt "$last" ]; then
+		if [ $((max - min + 1)) -le "$height" ]; then
+			send_keys ":$(((min + max) / 2))<CR>zz" "$KEY_DELAY"
+		else
+			send_keys ":${min}<CR>zt" "$KEY_DELAY"
+			echo "seatmate-nv: lines ${min}-${max} do not fit in the window (${height} lines); showing from ${min}" >&2
+		fi
+	fi
+	for a in "${ranges[@]+"${ranges[@]}"}"; do
+		read -r s e <<<"$a"
+		call_lua hl "$s" "$e" >/dev/null
+	done
+	for a in "${notes[@]+"${notes[@]}"}"; do
+		[[ "$a" =~ ^([0-9]+):(.*)$ ]]
+		call_lua note "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" >/dev/null
+	done
+	call_lua state
+}
+
+keymaps_hash() {
+	call_lua keymaps 0 1 | shasum | cut -c1-16
+}
+
+cmd_actions() {
+	local f
+	f="$CACHE_DIR/actions-$(keymaps_hash).md"
+	if [ -f "$f" ]; then
+		echo "cached: $f"
+		cat "$f"
+	else
+		echo "MISSING: build the action table from \`seatmate-nv keymaps\`, then save it with \`seatmate-nv actions-save\`"
+	fi
+	if [ -f "$CONFIG_FILE" ]; then
+		echo
+		echo "# user instructions ($CONFIG_FILE). These win over the action table and SKILL.md"
+		cat "$CONFIG_FILE"
+	fi
+}
+
+cmd_actions_save() {
+	local f
+	mkdir -p "$CACHE_DIR"
+	f="$CACHE_DIR/actions-$(keymaps_hash).md"
+	printf '%s\n' "$1" >"$f"
+	echo "saved: $f"
+}
+
+main() {
+	[ $# -ge 1 ] || {
+		usage
+		exit 1
+	}
+	local sub=$1
+	shift
+	case "$sub" in
+	-h | --help | help)
+		usage
+		return
+		;;
+	esac
+
+	load_mux
+	if [ "$sub" = "connect" ]; then
+		cmd_connect "$@"
+		return
+	fi
+	load_connection
+
+	case "$sub" in
+	keymaps)
+		if [ "${1:-}" = "--all" ]; then call_lua keymaps 1; else call_lua keymaps 0; fi
+		;;
+	actions) cmd_actions ;;
+	actions-save) cmd_actions_save "$1" ;;
+	go) cmd_go "$@" ;;
+	jump) cmd_jump "$@" ;;
+	keys)
+		local k
+		for k in "$@"; do
+			send_keys "$k" "$KEY_DELAY"
+		done
+		;;
+	type) type_text "$*" ;;
+	reset)
+		mux_send_special "$PANE" esc
+		sleep 0.1
+		mux_send_special "$PANE" esc
+		sleep 0.1
+		call_lua close_floats >/dev/null
+		;;
+	annotate) cmd_annotate "$@" ;;
+	clear) call_lua clear >/dev/null ;;
+	state) call_lua state ;;
+	screen) mux_capture "$PANE" ;;
+	wait) cmd_wait "$@" ;;
+	expr) remote_expr "$1" ;;
+	*)
+		usage
+		exit 1
+		;;
+	esac
+}
+
+main "$@"
