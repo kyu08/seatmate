@@ -54,6 +54,8 @@ local function ensure_hl()
 	vim.api.nvim_set_hl(0, "SeatmateNote", { default = true, link = "DiagnosticVirtualTextInfo" })
 	-- Border of the callout boxes notes are drawn in
 	vim.api.nvim_set_hl(0, "SeatmateCallout", { default = true, link = "DiagnosticInfo" })
+	-- The reading-order number in a callout's top border
+	vim.api.nvim_set_hl(0, "SeatmateCalloutNumber", { default = true, bold = true, link = "DiagnosticInfo" })
 	-- The range is drawn in the sign column and the line numbers, never behind the code: a background colour
 	-- makes code hard to read with some colour schemes. Users can override these groups in their config.
 	vim.api.nvim_set_hl(0, "SeatmateRange", { default = true, link = "DiagnosticInfo" })
@@ -202,6 +204,9 @@ function M.state()
 			corner = map_state().corner or "top",
 			hidden = map_state().hidden == true,
 		} or vim.NIL,
+		-- The notes on screen and the code they are attached to, in reading order. Check after every annotate that
+		-- each `text` is the code the note talks about
+		anchors = (_G.seatmate_anchors and #_G.seatmate_anchors > 0) and _G.seatmate_anchors or vim.NIL,
 		lsp = clients,
 		windows = wins,
 	})
@@ -315,7 +320,9 @@ function M.scroll_into_view(first, last)
 	end
 	-- If the cursor cannot stay on screen, nvim would scroll the range away to keep it visible. The range wins:
 	-- move the cursor to the nearest line that is on screen.
-	local view = { topline = top }
+	-- topfill = 0: the callout of the line just above `top` would otherwise show as filler at the top of the window,
+	-- detached from its line and looking as if it belonged to the line below it
+	local view = { topline = top, topfill = 0 }
 	local count = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
 	local bottom = top
 	while bottom < count and rows(win, top, bottom + 1) <= h do
@@ -379,14 +386,36 @@ end
 -- Draws a note as a callout: a rounded box on virtual lines directly under the code line, indented like the code,
 -- wrapped to the window width. Notes carry the step's explanation, so they are often a sentence or two; a box under
 -- the line reads like a speech bubble and is never cut off at the window edge the way end-of-line text is.
-function M.note(line, text)
+-- `number` (optional) is the reading order within the step; it is drawn in the top border (`╭─ 2 ───╮`), where it
+-- stays in place however the text wraps. `first` (optional) is the first line of the note's range; `line` is its
+-- last line, under which the callout hangs.
+function M.note(line, text, number, first)
 	ensure_hl()
 	local win = code_win()
 	local buf = vim.api.nvim_win_get_buf(win)
 	-- A line past the end of the file (the agent miscounted, or the wrong file is open) would raise and abort the
 	-- whole annotate call; put the note on the last line instead
-	line = math.min(tonumber(line), vim.api.nvim_buf_line_count(buf))
+	local count = vim.api.nvim_buf_line_count(buf)
+	line = math.min(tonumber(line), count)
+	first = math.min(tonumber(first) or line, line)
 	local code = vim.api.nvim_buf_get_lines(buf, line - 1, line, false)[1] or ""
+
+	-- Record what the note is anchored to, so `state` can show it and the agent can see a wrong line number at once
+	-- (e.g. a number taken from a diff hunk header instead of the file)
+	local function snippet(l)
+		local t = vim.trim(vim.api.nvim_buf_get_lines(buf, l - 1, l, false)[1] or "")
+		return #t > 60 and (vim.fn.strcharpart(t, 0, 59) .. "…") or t
+	end
+	_G.seatmate_anchors = _G.seatmate_anchors or {}
+	local anchor = {
+		n = tonumber(number) or (#_G.seatmate_anchors + 1),
+		lines = first == line and tostring(line) or (first .. "-" .. line),
+		text = snippet(first),
+	}
+	if first ~= line then
+		anchor.last_text = snippet(line)
+	end
+	table.insert(_G.seatmate_anchors, anchor)
 	local textoff = vim.fn.getwininfo(win)[1].textoff
 	-- -1: the last column of the window is not usable for virtual text
 	local width = vim.api.nvim_win_get_width(win) - textoff - 1
@@ -395,12 +424,25 @@ function M.note(line, text)
 	local indent = math.min(vim.fn.strdisplaywidth(code:match("^%s*")), math.floor(width / 2))
 	local inner = math.max(width - indent - 4, 10) -- "│ " + text + " │"
 	local pieces = wrap_words(text, inner)
-	local w = 0
+	local label = (number and number ~= "") and (" " .. number .. " ") or ""
+	-- The border must be wide enough for "─ N " plus at least one more "─"
+	local w = math.max(0, vim.fn.strdisplaywidth(label))
 	for _, p in ipairs(pieces) do
 		w = math.max(w, vim.fn.strdisplaywidth(p))
 	end
 	local pad = { string.rep(" ", indent) }
-	local lines = { { pad, { "╭" .. string.rep("─", w + 2) .. "╮", "SeatmateCallout" } } }
+	local top
+	if label ~= "" then
+		top = {
+			pad,
+			{ "╭─", "SeatmateCallout" },
+			{ label, "SeatmateCalloutNumber" },
+			{ string.rep("─", w + 1 - vim.fn.strdisplaywidth(label)) .. "╮", "SeatmateCallout" },
+		}
+	else
+		top = { pad, { "╭" .. string.rep("─", w + 2) .. "╮", "SeatmateCallout" } }
+	end
+	local lines = { top }
 	for _, p in ipairs(pieces) do
 		table.insert(lines, {
 			pad,
@@ -414,26 +456,42 @@ function M.note(line, text)
 	return true
 end
 
-function M.hl(first, last)
+-- Marks the ranges of one annotate call in the sign column, given as "s-e" strings. The glyph of each line is
+-- decided from all ranges together, so every multi-line range reads as a closed bracket:
+--   ┌ where a multi-line range starts, else └ where one ends, else │ inside one,
+--   and ▶ only for a single-line range that is not inside a multi-line one.
+-- So a one-line note on the first or last line of a bigger range does not break its ┌ / └, and adjacent ranges
+-- (one ends on 6, the next starts on 7) each keep their own └ and ┌.
+function M.hl_ranges(...)
 	ensure_hl()
 	local win = code_win()
 	local buf = vim.api.nvim_win_get_buf(win)
-	-- Clamp to the file so a range past the end still marks what exists instead of raising
 	local count = vim.api.nvim_buf_line_count(buf)
-	local s, e = math.min(tonumber(first), count), math.min(tonumber(last), count)
-	-- A bracket in the sign column: ┌ │ └ for a range, ▶ for a single line
 	if vim.wo[win].signcolumn == "no" then
 		vim.wo[win].signcolumn = "auto"
 	end
-	for l = s, e do
-		local mark = "│"
+	local starts, ends, inside, single = {}, {}, {}, {}
+	for _, r in ipairs({ ... }) do
+		local a, b = r:match("^(%d+)%-(%d+)$")
+		-- Clamp to the file so a range past the end still marks what exists instead of raising
+		local s, e = math.min(tonumber(a), count), math.min(tonumber(b), count)
 		if s == e then
-			mark = "▶"
-		elseif l == s then
-			mark = "┌"
-		elseif l == e then
-			mark = "└"
+			single[s] = true
+		else
+			starts[s], ends[e] = true, true
+			for l = s, e do
+				inside[l] = true
+			end
 		end
+	end
+	local glyphs = {}
+	for l in pairs(inside) do
+		glyphs[l] = starts[l] and "┌" or ends[l] and "└" or "│"
+	end
+	for l in pairs(single) do
+		glyphs[l] = glyphs[l] or "▶"
+	end
+	for l, mark in pairs(glyphs) do
 		vim.api.nvim_buf_set_extmark(buf, ns, l - 1, 0, {
 			sign_text = mark,
 			sign_hl_group = "SeatmateRange",
@@ -445,7 +503,22 @@ function M.hl(first, last)
 	return true
 end
 
+-- One range on its own (kept for callers outside annotate)
+function M.hl(first, last)
+	return M.hl_ranges(first .. "-" .. last)
+end
+
+-- "1 → 14: monthlySalary MonthlySalary; 2 → 18-21: if err := … " for annotate's summary line
+function M.anchor_summary()
+	local parts = {}
+	for _, a in ipairs(_G.seatmate_anchors or {}) do
+		table.insert(parts, a.n .. " → " .. a.lines .. ": " .. a.text)
+	end
+	return table.concat(parts, "; ")
+end
+
 function M.clear()
+	_G.seatmate_anchors = nil
 	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
 		if vim.api.nvim_buf_is_loaded(buf) then
 			vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)

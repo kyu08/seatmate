@@ -1,5 +1,6 @@
 -- Describes the seatmate callouts in the current buffer for tests/run.sh, as
--- "<callouts> <rows of the first> <first char of its top row> <first char of its bottom row> <widest row> <usable width>"
+-- "<callouts> <rows of the first> <first char of its top row> <first char of its bottom row> <widest row> <usable width>
+-- <number@line,... in reading order, or ->"
 local ns = vim.api.nvim_create_namespace("seatmate")
 local marks = vim.tbl_filter(function(m)
 	return m[4].virt_lines ~= nil
@@ -25,4 +26,19 @@ for _, m in ipairs(marks) do
 end
 local first = vim.fn.strcharpart(vim.trim(text(vls[1])), 0, 1)
 local last = vim.fn.strcharpart(vim.trim(text(vls[#vls])), 0, 1)
-return table.concat({ #marks, #vls, first, last, widest, usable }, " ")
+-- "<number>@<line>" for numbered callouts, in reading order, e.g. "1@27,2@11"
+local numbered = {}
+for _, m in ipairs(marks) do
+	local n = text(m[4].virt_lines[1]):match("╭─ (%d+) ")
+	if n then
+		table.insert(numbered, { tonumber(n), m[2] + 1 })
+	end
+end
+table.sort(numbered, function(a, b)
+	return a[1] < b[1]
+end)
+local order = {}
+for _, p in ipairs(numbered) do
+	table.insert(order, p[1] .. "@" .. p[2])
+end
+return table.concat({ #marks, #vls, first, last, widest, usable, #order > 0 and table.concat(order, ",") or "-" }, " ")

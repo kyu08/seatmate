@@ -57,10 +57,10 @@ moving (all print the resulting state as JSON)
   reset                   close floats and pickers, return to normal mode
 
 showing
-  annotate '<range>'... '<line>:<note>'...
-                          clear previous annotations, scroll so the lines are visible, mark ranges
-                          (`12-20` or `12`) in the sign column and put notes at line ends. Moves the route map
-                          out of the way
+  annotate '<range>[:<note>]'...
+                          clear previous annotations, mark each range (`12-20` or `12`) with its own bracket in the
+                          sign column, draw each note as a callout under the last line of its range, numbered in
+                          the order given, then scroll so it is all visible. Moves the route map out of the way
   clear                   remove all annotations (the route map stays)
   map '<title>' <step> '<step 1>' '<step 2>'... [-- '<callee>'...]
                           show or update the route map: a float in the top-right corner listing the steps, with
@@ -386,14 +386,19 @@ cmd_annotate() {
 		elif [[ "$a" =~ ^([0-9]+)$ ]]; then
 			s=${BASH_REMATCH[1]}
 			e=$s
+		elif [[ "$a" =~ ^([0-9]+)-([0-9]+):(.*)$ ]]; then
+			# A note with its own range: bracket on the range, callout under its last line
+			s=${BASH_REMATCH[1]}
+			e=${BASH_REMATCH[2]}
+			notes+=("$e:$s:${BASH_REMATCH[3]}")
 		elif [[ "$a" =~ ^([0-9]+):(.*)$ ]]; then
 			s=${BASH_REMATCH[1]}
 			e=$s
-			notes+=("$a")
+			notes+=("$s:$s:${BASH_REMATCH[2]}")
 		else
-			die "annotate: expected '<start>-<end>', '<line>' or '<line>:<note>', got: $a"
+			die "annotate: expected '<start>-<end>', '<line>', '<line>:<note>' or '<start>-<end>:<note>', got: $a"
 		fi
-		[[ "$a" =~ ^[0-9]+(-[0-9]+)?$ ]] && ranges+=("$s $e")
+		ranges+=("$s $e")
 		if [ "$min" -eq 0 ] || [ "$s" -lt "$min" ]; then min=$s; fi
 		if [ "$e" -gt "$max" ]; then max=$e; fi
 	done
@@ -401,13 +406,23 @@ cmd_annotate() {
 
 	call_lua clear >/dev/null
 	# Draw first, scroll after: callouts add rows under their lines, so whether the range fits depends on them
+	# All ranges at once: the bracket glyph of a line depends on every range around it (see hl_ranges)
+	local -a spans=()
 	for a in "${ranges[@]+"${ranges[@]}"}"; do
 		read -r s e <<<"$a"
-		call_lua hl "$s" "$e" >/dev/null
+		spans+=("$s-$e")
 	done
+	call_lua hl_ranges "${spans[@]}" >/dev/null
+	# Notes are numbered in the order they are passed: the agent passes them in reading order, which may differ from
+	# line order (e.g. "where this step sits" first). A single note needs no number.
+	# Each entry is "<anchor (last line)>:<first line>:<text>"
+	local i=0 number
 	for a in "${notes[@]+"${notes[@]}"}"; do
-		[[ "$a" =~ ^([0-9]+):(.*)$ ]]
-		call_lua note "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" >/dev/null
+		[[ "$a" =~ ^([0-9]+):([0-9]+):(.*)$ ]]
+		i=$((i + 1))
+		number=""
+		[ ${#notes[@]} -gt 1 ] && number=$i
+		call_lua note "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}" "$number" "${BASH_REMATCH[2]}" >/dev/null
 	done
 	read -r first last height <<<"$(call_lua view)"
 	if [ "$min" -lt "$first" ] || [ "$max" -gt "$last" ]; then
@@ -422,6 +437,12 @@ cmd_annotate() {
 	# Keep the route map off the lines we just marked
 	call_lua map_avoid "$min" "$max" >/dev/null
 	report_offscreen
+	# Show which code each note landed on, so a wrong line number is visible at once (also in state "anchors")
+	local summary
+	summary=$(call_lua anchor_summary)
+	if [ -n "$summary" ]; then
+		echo "seatmate-nv: notes: $summary" >&2
+	fi
 	call_lua state
 }
 
