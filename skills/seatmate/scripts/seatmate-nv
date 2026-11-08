@@ -34,8 +34,15 @@ usage() {
 usage: seatmate-nv <command> [args...]   (quote every argument with single quotes)
 
 connection
-  connect [pane]          find the nvim pane in this window and remember it. With several candidates, shows pane
-                          numbers on screen, lists them and exits 2; then run `seatmate-nv connect <pane id>`
+  setup [--quiet] [pane]  start of every tour: connect, then print the action table (`actions`) and the `state` in
+                          one call, and show "seatmate: preparing the tour…" in nvim until the route map, the
+                          overview or the first annotate appears (--quiet: no notice, e.g. in plan mode)
+  connect [--quiet] [pane]
+                          find the nvim pane in this window and remember it (also shows the notice). With several
+                          candidates, shows pane numbers on screen, lists them and exits 2; then run
+                          `seatmate-nv setup '<pane id>'`
+exit codes: 1 error, 2 several nvim panes (see above), 3 blocked by the agent's sandbox (show the message to the
+user; do not retry outside the sandbox)
   keymaps [--all]         dump keymaps, lazy.nvim key specs, user commands and installed pickers as JSON
   actions                 print the cached action table for the current keymaps (or MISSING), followed by the
                           user's instructions file, or `instructions: none (<path>)`
@@ -79,6 +86,48 @@ reading
                           cword:<word>
   expr '<vimscript>'      evaluate an expression in nvim
 EOF
+}
+
+# Exit code when the agent's sandbox blocks the multiplexer or nvim socket. The agent must not work around it (e.g.
+# retry outside the sandbox); the user has to add an exception, so the message says exactly what to add and where.
+SANDBOX_EXIT=3
+sandbox_die() {
+	local detail=$1 file entry self
+	if command -v seatmate-nv >/dev/null 2>&1; then
+		entry='"seatmate-nv", "seatmate-nv *"'
+	else
+		self="$SCRIPT_DIR/seatmate-nv"
+		entry="\"$self\", \"$self *\""
+	fi
+	if [ -n "${CLAUDECODE:-}${CLAUDE_CONFIG_DIR:-}" ]; then
+		file="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+	else
+		file="your agent's settings file (see references/agents/ in the seatmate skill)"
+	fi
+	cat >&2 <<EOF
+seatmate-nv: blocked by the agent's sandbox (${detail}).
+seatmate-nv has to reach the terminal multiplexer and nvim sockets, which the sandbox does not allow.
+Do not retry outside the sandbox. Stop here and show this message to the user: they need to add seatmate-nv to
+the sandbox exceptions and restart the agent.
+  file: ${file}
+  add:  "sandbox": {"excludedCommands": [${entry}]}
+EOF
+	exit "$SANDBOX_EXIT"
+}
+
+is_sandbox_error() {
+	grep -qiE "operation not permitted|error connecting to" <<<"$1"
+}
+
+# Fails fast with the sandbox message instead of the misleading "no nvim found" when the multiplexer is unreachable.
+check_mux_access() {
+	local out
+	if ! out=$(mux_window 2>&1); then
+		if is_sandbox_error "$out"; then
+			sandbox_die "$(head -n 1 <<<"$out")"
+		fi
+		die "cannot talk to $MUX: $out"
+	fi
 }
 
 load_mux() {
@@ -192,7 +241,7 @@ cmd_connect() {
 			read -r pane idx cmd sock <<<"$f"
 			echo "  pane id=$pane number=$idx command=$cmd"
 		done
-		echo "ask the user which one to use, then run: seatmate-nv connect '<pane id>'"
+		echo "ask the user which one to use, then run: seatmate-nv setup '<pane id>'"
 		exit 2
 	fi
 	read -r pane idx cmd sock <<<"${found[0]}"
@@ -233,6 +282,12 @@ remote_expr() {
 	done
 	rc=0
 	wait "$pid" || rc=$?
+	if [ "$rc" -ne 0 ] && is_sandbox_error "$(cat "$out")"; then
+		local msg
+		msg=$(head -n 1 "$out")
+		rm -f "$out"
+		sandbox_die "nvim socket: $msg"
+	fi
 	cat "$out"
 	rm -f "$out"
 	return "$rc"
@@ -589,10 +644,27 @@ main() {
 	esac
 
 	load_mux
-	if [ "$sub" = "connect" ]; then
-		cmd_connect "$@"
+	check_mux_access
+	case "$sub" in
+	connect | setup)
+		local quiet=0 want="" a
+		for a in "$@"; do
+			if [ "$a" = "--quiet" ]; then quiet=1; else want=$a; fi
+		done
+		cmd_connect "$want"
+		# Something on screen right away, so nvim does not look stuck while the agent reads code and plans
+		[ "$quiet" = 1 ] || call_lua preparing_show >/dev/null
+		if [ "$sub" = "setup" ]; then
+			echo
+			echo "# actions"
+			cmd_actions
+			echo
+			echo "# state"
+			call_lua state
+		fi
 		return
-	fi
+		;;
+	esac
 	load_connection
 
 	case "$sub" in
