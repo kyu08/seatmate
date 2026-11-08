@@ -181,6 +181,27 @@ local function visible_range(win)
 	end)
 end
 
+-- Current directory of the code window (window-local or tab-local directories included)
+local function win_cwd(win)
+	return vim.api.nvim_win_call(win, function()
+		return vim.fn.getcwd()
+	end)
+end
+
+function M.cwd()
+	return win_cwd(code_win())
+end
+
+-- Changes nvim's working directory to `path` so relative paths in the tour (file names in callouts, `open`
+-- queries, `file` in the state) mean the same files as in the agent's repository. Uses `:cd`, which also replaces
+-- a window- or tab-local directory for the code window.
+function M.cd(path)
+	vim.api.nvim_win_call(code_win(), function()
+		vim.cmd.cd(vim.fn.fnameescape(path))
+	end)
+	return M.cwd()
+end
+
 function M.state()
 	local win = code_win()
 	local buf = vim.api.nvim_win_get_buf(win)
@@ -201,6 +222,7 @@ function M.state()
 	end
 	return vim.json.encode({
 		file = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":."),
+		cwd = win_cwd(win),
 		line = cursor[1],
 		col = cursor[2] + 1,
 		cword = cword(),

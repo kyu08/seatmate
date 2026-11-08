@@ -357,6 +357,17 @@ check "reset ends the preparing notice" "$(count_preparing_wins)" "0"
 "$NV" setup --quiet >/dev/null 2>&1
 check "setup --quiet shows no notice" "$(count_preparing_wins)" "0"
 
+# setup moves nvim to the agent's repository when nvim was opened elsewhere (--quiet only reports it)
+"$NV" expr "execute('cd $WORK')" >/dev/null
+out=$("$NV" setup --quiet 2>&1)
+check "setup --quiet reports a different nvim cwd" "$out" "differs from the agent's repository"
+check "setup --quiet leaves nvim's cwd alone" "$("$NV" state)" "$(basename "$WORK")\""
+out=$("$NV" setup 2>&1)
+check "setup moves nvim to the agent's repository" "$out" "nvim cwd: changed from"
+check "state reports the repository as nvim's cwd" "$("$NV" state)" "\"cwd\":"
+check "nvim's cwd is the repository root" "$("$NV" state)" "$(basename "$ROOT")\""
+"$NV" reset
+
 # 10e. a sandbox that blocks the tmux socket gets a dedicated exit code and the exact fix, not "no nvim found"
 step "10e. sandbox block"
 FAKE_BIN="$WORK/fake-bin"

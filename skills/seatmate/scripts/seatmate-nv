@@ -34,9 +34,10 @@ usage() {
 usage: seatmate-nv <command> [args...]   (quote every argument with single quotes)
 
 connection
-  setup [--quiet] [pane]  start of every tour: connect, then print the action table (`actions`) and the `state` in
-                          one call, and show "seatmate: preparing the tour…" in nvim until the route map, the
-                          overview or the first annotate appears (--quiet: no notice, e.g. in plan mode)
+  setup [--quiet] [pane]  start of every tour: connect, move nvim to the agent's repository root if it is elsewhere,
+                          then print the action table (`actions`) and the `state` in one call, and show
+                          "seatmate: preparing the tour…" in nvim until the route map, the overview or the first
+                          annotate appears (--quiet: no notice and no directory change, e.g. in plan mode)
   connect [--quiet] [pane]
                           find the nvim pane in this window and remember it (also shows the notice). With several
                           candidates, shows pane numbers on screen, lists them and exits 2; then run
@@ -629,6 +630,24 @@ cmd_actions_save() {
 	echo "saved: $f"
 }
 
+# The agent explores the repository it was started in, while nvim may have been opened somewhere else. Relative
+# paths would then name different files on each side, so move nvim to the agent's repository root (or its working
+# directory outside a git repository). With --quiet (plan mode) nothing is changed; the mismatch is only reported.
+align_cwd() {
+	local quiet=$1 want have
+	want=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
+	have=$(call_lua cwd)
+	if [ "$(cd "$have" 2>/dev/null && pwd -P)" = "$(cd "$want" && pwd -P)" ]; then
+		return
+	fi
+	if [ "$quiet" = 1 ]; then
+		echo "nvim cwd: $have differs from the agent's repository $want (will be changed when the tour starts)"
+	else
+		call_lua cd "$want" >/dev/null
+		echo "nvim cwd: changed from $have to $want to match the agent's repository"
+	fi
+}
+
 main() {
 	[ $# -ge 1 ] || {
 		usage
@@ -654,6 +673,7 @@ main() {
 		cmd_connect "$want"
 		# Something on screen right away, so nvim does not look stuck while the agent reads code and plans
 		[ "$quiet" = 1 ] || call_lua preparing_show >/dev/null
+		align_cwd "$quiet"
 		if [ "$sub" = "setup" ]; then
 			echo
 			echo "# actions"
