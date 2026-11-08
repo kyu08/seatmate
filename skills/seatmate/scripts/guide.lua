@@ -72,9 +72,11 @@ local function map_state()
 	return _G.seatmate_map
 end
 
+-- seatmate's own floats (the route map and the overview). They are part of the tour, not something the user
+-- opened, so float/picker detection and `reset` leave them alone.
 local function is_map_win(win)
-	local st = _G.seatmate_map
-	return st ~= nil and st.win == win
+	local st, ov = _G.seatmate_map, _G.seatmate_overview
+	return (st ~= nil and st.win == win) or (ov ~= nil and ov.win == win)
 end
 
 local function open_picker()
@@ -207,6 +209,7 @@ function M.state()
 		-- The notes on screen and the code they are attached to, in reading order. Check after every annotate that
 		-- each `text` is the code the note talks about
 		anchors = (_G.seatmate_anchors and #_G.seatmate_anchors > 0) and _G.seatmate_anchors or vim.NIL,
+		overview = (_G.seatmate_overview ~= nil and vim.api.nvim_win_is_valid(_G.seatmate_overview.win)),
 		lsp = clients,
 		windows = wins,
 	})
@@ -841,6 +844,8 @@ end
 
 -- map_set(title, current, step1, step2, ..., "--", callee1, callee2, ...)
 function M.map_set(title, current, ...)
+	-- Step 1 starts here: the overview has done its job
+	M.overview_clear()
 	vim.api.nvim_set_hl(0, "SeatmateMapCurrent", { default = true, link = "DiagnosticInfo" })
 	local st = map_state()
 	st.title, st.current, st.items, st.calls = title, tonumber(current), {}, {}
@@ -985,6 +990,71 @@ function M.picker_open_command()
 		end
 	end
 	return ""
+end
+
+-- Overview ("step 0"): a centred float with the whole picture before step 1 — what the flow or change is for, the
+-- main pieces and how they relate (a small diagram), and what to watch for. Larger than the route map. Lines are
+-- word-wrapped, except lines that already fit, so a small diagram keeps its shape. Closed by overview_clear, and
+-- automatically by the first `map` or `annotate` of step 1.
+function M.overview_set(title, ...)
+	vim.api.nvim_set_hl(0, "SeatmateOverviewTitle", { default = true, bold = true, link = "DiagnosticInfo" })
+	M.overview_clear()
+	local win = code_win()
+	local ww, wh = vim.api.nvim_win_get_width(win), vim.api.nvim_win_get_height(win)
+	local max_w = math.max(30, math.floor(ww * 0.8) - 4)
+	local lines = {}
+	for _, l in ipairs({ ... }) do
+		if vim.fn.strdisplaywidth(l) <= max_w then
+			table.insert(lines, l)
+		else
+			local indent = l:match("^%s*")
+			for _, piece in ipairs(wrap_words(l, max_w - #indent)) do
+				table.insert(lines, indent .. piece)
+			end
+		end
+	end
+	local width = vim.fn.strdisplaywidth(title) + 4
+	for _, l in ipairs(lines) do
+		width = math.max(width, vim.fn.strdisplaywidth(l))
+	end
+	-- One blank column on each side reads better than text touching the border
+	local padded = {}
+	for _, l in ipairs(lines) do
+		table.insert(padded, " " .. l)
+	end
+	width = math.min(width + 2, ww - 2)
+	local height = math.max(1, math.min(#padded, wh - 2))
+	local buf = vim.api.nvim_create_buf(false, true)
+	vim.bo[buf].filetype = "seatmate-overview"
+	vim.api.nvim_buf_set_lines(buf, 0, -1, false, padded)
+	local ov = { buf = buf }
+	ov.win = vim.api.nvim_open_win(buf, false, {
+		relative = "win",
+		win = win,
+		row = math.max(0, math.floor((wh - height) / 2) - 1),
+		col = math.max(0, math.floor((ww - width) / 2) - 1),
+		width = width,
+		height = height,
+		style = "minimal",
+		border = "rounded",
+		title = { { " " .. title .. " ", "SeatmateOverviewTitle" } },
+		title_pos = "center",
+		focusable = false,
+		zindex = 45,
+		noautocmd = true,
+	})
+	vim.wo[ov.win].wrap = false
+	_G.seatmate_overview = ov
+	return true
+end
+
+function M.overview_clear()
+	local ov = _G.seatmate_overview
+	if ov and ov.win and vim.api.nvim_win_is_valid(ov.win) then
+		vim.api.nvim_win_close(ov.win, true)
+	end
+	_G.seatmate_overview = nil
+	return true
 end
 
 return M

@@ -298,6 +298,30 @@ check "map moves off a long annotated line" "$("$NV" annotate '1' "1:$long_note"
 check "map clear closes it" "$(count_map_wins)" "0"
 check "state has no map after clear" "$("$NV" state)" '"map":null'
 
+# 10c. overview (step 0): a centred float, not counted as a float, kept by reset, closed by map / annotate / clear
+step "10c. overview"
+count_overview_wins() {
+	"$NV" expr "luaeval('#vim.tbl_filter(function(w) return vim.bo[vim.api.nvim_win_get_buf(w)].filetype == \"seatmate-overview\" end, vim.api.nvim_list_wins())')"
+}
+"$NV" overview 'Calculator' 'Keeps a running total.' '' '  run → Add / Sub → total' '' 'Watch: both methods mutate the same receiver.'
+st=$("$NV" state)
+check "overview opens one window" "$(count_overview_wins)" "1"
+check "state reports the overview" "$st" '"overview":true'
+check "the overview is not counted as a float" "$st" '"float":false'
+"$NV" reset
+check "reset keeps the overview" "$(count_overview_wins)" "1"
+"$NV" map 'Calculator' 1 'Add' 'Sub'
+check "the first map closes the overview" "$(count_overview_wins)" "0"
+"$NV" map clear
+"$NV" overview 'Calculator' 'line'
+"$NV" annotate '11:start' >/dev/null
+check "annotate closes the overview" "$(count_overview_wins)" "0"
+"$NV" clear
+"$NV" overview 'Calculator' 'line'
+"$NV" overview clear
+check "overview clear closes it" "$(count_overview_wins)" "0"
+check "state reports no overview" "$("$NV" state)" '"overview":false'
+
 # 11. several nvim panes: connect asks which one
 step "11. several nvim panes: connect asks which one"
 SECOND=$(tm split-window -v -P -F '#{pane_id}' -t "$NVIM_PANE" -c "$ROOT" "nvim -u '$INIT' '$FIXTURE'")

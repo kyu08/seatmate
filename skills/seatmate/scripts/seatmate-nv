@@ -66,6 +66,10 @@ showing
                           show or update the route map: a float in the top-right corner listing the steps, with
                           <step> marked and the callees listed under it
   map clear               close the route map
+  overview '<title>' '<line>'...
+                          step 0: show a centred float with the whole picture (purpose, a small diagram of the
+                          pieces, what to watch for). Closed by `overview clear`, and by the first `map` or
+                          `annotate`
 
 reading
   state                   file, line, cword, visible range, mode, picker, LSP clients, windows, and the text of
@@ -405,6 +409,8 @@ cmd_annotate() {
 	[ "$min" -gt 0 ] || die "annotate: nothing to annotate"
 
 	call_lua clear >/dev/null
+	# Annotating means a step has started, so the overview (step 0) is done
+	call_lua overview_clear >/dev/null
 	# Draw first, scroll after: callouts add rows under their lines, so whether the range fits depends on them
 	# All ranges at once: the bracket glyph of a line depends on every range around it (see hl_ranges)
 	local -a spans=()
@@ -614,6 +620,14 @@ main() {
 		;;
 	annotate) cmd_annotate "$@" ;;
 	clear) call_lua clear >/dev/null ;;
+	overview)
+		[ $# -ge 1 ] || die "overview: expected 'clear' or '<title>' '<line>'..."
+		if [ "$1" = "clear" ]; then
+			call_lua overview_clear >/dev/null
+		else
+			call_lua overview_set "$@" >/dev/null
+		fi
+		;;
 	map)
 		[ $# -ge 1 ] || die "map: expected 'clear' or '<title>' <step> '<step 1>'..."
 		if [ "$1" = "clear" ]; then

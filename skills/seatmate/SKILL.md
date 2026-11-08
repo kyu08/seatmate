@@ -29,6 +29,7 @@ Run `seatmate-nv help` for the full list. The ones used most:
 - `seatmate-nv state`: file, line, word under cursor, visible lines, mode, open picker, LSP clients, and `floats` (text of notification and other non-picker floats)
 - `seatmate-nv screen`: what the pane shows (picker candidates, hover contents, error messages)
 - `seatmate-nv wait '<cond>'`: `picker`, `no-picker`, `float`, `lsp`, `file:<substr>`, `line:<n>`, `cword:<word>`
+- `seatmate-nv overview '<title>' '<line>'...`: step 0, a centred float with the whole picture before step 1 (see "Overview")
 - `seatmate-nv map '<title>' <step> '<step 1>' '<step 2>'... -- '<callee>'...`: show or update the route map (see "Route map")
 - `seatmate-nv reset`: close floats and pickers (not the route map), back to normal mode. `seatmate-nv clear`: remove annotations
 
@@ -46,9 +47,36 @@ Talk to the user early. Building the action table for the first time takes sever
 5. `seatmate-nv actions`. It prints this user's action table (which key does what), cached per keymap set, and then the user's instructions file, or `instructions: none (<path>)` when there is none
    - `MISSING`: first tell the user in one line, e.g. "Reading your keymaps once so I can use your own keys; this is cached afterwards". Then run `seatmate-nv keymaps`, build the table described in "Action table" below, and save it with `seatmate-nv actions-save '<table>'`. This only happens again when the user's keymaps change
    - User instructions: see "User instructions" below
-6. Show the route in nvim with `seatmate-nv map` (see "Route map")
+6. Step 0: show the overview in nvim with `seatmate-nv overview` (see "Overview"), and in chat write only `Overview — say "next" to start step 1.` Wait for the user
+7. When the user says "next", start step 1: show the route in nvim with `seatmate-nv map` (see "Route map"; this also closes the overview) and continue with "One step"
 
-In a planning or read-only mode (e.g. Claude Code's plan mode), do steps 1–5 and put the route in the plan. These subcommands do not move or draw anything on the user's screen, so they are fine before approval: `connect`, `state`, `actions`, `keymaps`, and `actions-save` (it only writes the cache file). Everything that sends keys or draws in nvim waits for approval: `keys`, `type`, `go`, `jump`, `open`, `annotate`, `map`, `reset`, `clear`. Start with step 6 after approval.
+In a planning or read-only mode (e.g. Claude Code's plan mode), do steps 1–5 and put the route in the plan. These subcommands do not move or draw anything on the user's screen, so they are fine before approval: `connect`, `state`, `actions`, `keymaps`, and `actions-save` (it only writes the cache file). Everything that sends keys or draws in nvim waits for approval: `keys`, `type`, `go`, `jump`, `open`, `annotate`, `map`, `overview`, `reset`, `clear`. Start with step 6 after approval.
+
+## Overview
+Step 0, before any code. A tour of several steps only sinks in when the reader knows the whole thing first: what it is for, which pieces take part, and how they relate. Without it each step is a detail with nothing to hang it on.
+
+`seatmate-nv overview '<title>' '<line>'...` opens a centred float (one argument per line; `''` for a blank line). Lines that fit are kept as they are, so a small diagram keeps its shape; longer lines are word-wrapped. It stays open until the first `map` or `annotate` of step 1 (or `seatmate-nv overview clear`).
+
+Put in it, in this order:
+
+1. What the flow or change is for, in one sentence
+2. The main pieces and how they relate, as a tiny diagram with the relationship on the arrows (calls / uses / defines / implements)
+3. What to watch for during the tour: 2–3 bullets
+
+For a review: what the change does as a whole, which files are the definition side and which the usage side, and the order you will read them in.
+
+```bash
+seatmate-nv overview 'Signup: request to database' \
+  'A POST /signup creates a user unless the email is already registered.' \
+  '' \
+  '  ServeHTTP ──calls──▶ Signup ──uses──▶ UserRepository ◀──implements── sqlUserRepository' \
+  '  (handler.go)         (usecase.go)     (interface)                     (repository.go: SQL)' \
+  '' \
+  'Watch for:' \
+  '- where the duplicate-email rule lives (usecase, not handler or SQL)' \
+  '- that the check and the insert are two separate calls' \
+  '- how errors become HTTP status codes on the way back'
+```
 
 ## One step
 1. Move to the place (see "Moving visibly")
