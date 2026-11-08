@@ -101,12 +101,13 @@ Each note passed to `annotate` is drawn as a rounded box on virtual lines right 
   - Flow walkthrough: "Entry point of the request. Decodes the body…", "Called from ServeHTTP (step 1); hands the user to the repository (step 3)…"
   - Change review: "Definition side of this change — used by `Signup` in step 4…", "Usage side — calls the new `FindByEmail` from step 2…"
 - The other callouts explain their ranges: what happens here, why it matters, anything worth checking
+- Whenever a callout mentions code, name it with its line: `` `FindByEmail` (L16) returns… ``, `` the check (L16-20) runs before… ``. Write the line numbers of the file as it is in nvim (the numbers the user sees in the number column), so the user can find the code without matching the box to the brackets. Code in another file gets its file name: `` `Save` (user_repo.go:31) ``
 - Keep each callout to 1–3 short sentences. Write `\n` inside a note to start a new line within the box
 
 ```bash
 seatmate-nv annotate \
-  '16-20:Called from ServeHTTP (step 1). Rejects an email that is already taken before saving anything.' \
-  '25-28:Then saves through the UserRepository interface — the SQL is in step 4.\nNot atomic with the check above: two signups can race.'
+  '16-20:Called from ServeHTTP (step 1). FindByEmail (L16) rejects an email that is already taken before saving anything.' \
+  '25-28:Then repo.Save (L26) saves through the UserRepository interface — the SQL is in step 4.\nNot atomic with the check (L16-20): two signups can race.'
 ```
 
 ## Route map
@@ -188,7 +189,7 @@ For a colleague's PR or a coding agent's local changes.
 1. Get the whole picture with your own tools first (`git diff --stat`, `gh pr view`) and order the files for reading: callee before caller (domain → usecase → handler), or along the data flow
 2. Open the diff in nvim with the `pr_diff` / `working_tree_diff` / `changed_files` action
 3. One change per step. In callouts, say what changed, why it seems to have changed, and what to look at: possible bugs, missing tests, naming. The first callout says which side of the change this is (definition / usage / test) and how it connects to the other steps
-4. Put each concern in a callout on its line (e.g. `'57:Can user be nil here? FindByEmail returns (nil, nil) when not found.'`). Make the confidence clear ("might", "worth checking whether this is intended"). Chat stays at 1–2 lines per step
+4. Put each concern in a callout on its line (e.g. `'57:Can user (L57) be nil here? FindByEmail (user_repo.go:31) returns (nil, nil) when not found.'`). Make the confidence clear ("might", "worth checking whether this is intended"). Chat stays at 1–2 lines per step
    - Line numbers come from the file as it is now in nvim (read it with line numbers), not from the diff's hunk headers. Check `anchors` after each `annotate`
    - Deleted code has no line in the file. Do not hang a note about it on a nearby unrelated line. Either say it in the chat line ("also removes `WithOccupationAndMonthlySalary`"), or, when new code replaces it, put the note on the new code and say so ("replaces the removed `WithOccupationAndMonthlySalary`")
 5. Finish with a numbered list of concerns the user can paste into review comments
