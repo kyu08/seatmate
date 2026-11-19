@@ -18,11 +18,34 @@ config_value() {
 	sed -n "s/^$1:[[:space:]]*\([0-9.]*\)[[:space:]]*$/\1/p" "$CONFIG_FILE" | tail -n 1
 }
 
+config_word() {
+	[ -f "$CONFIG_FILE" ] || return 0
+	sed -n "s/^$1:[[:space:]]*\([a-z]*\)[[:space:]]*$/\1/p" "$CONFIG_FILE" | tail -n 1
+}
+
 # Environment variables win over the config file, which wins over the defaults
+
+# direct (default): open files with `:edit` and reach lines with `goto`, without pickers or the action table.
+# keys: move with the user's own keys and picker, so the user learns how to get there.
+NAVIGATION="${NV_NAVIGATION:-$(config_word navigation)}"
+NAVIGATION="${NAVIGATION:-direct}"
+case "$NAVIGATION" in
+direct | keys) ;;
+*) NAVIGATION=direct ;;
+esac
+
+# typing_speed picks both delays; key_delay / type_delay (seconds) override one of them.
+# KEY_DELAY: between keys of a command (`gd`, `<leader>p`). TYPE_DELAY: between characters of typed text.
+TYPING_SPEED="${NV_TYPING_SPEED:-$(config_word typing_speed)}"
+case "${TYPING_SPEED:-fast}" in
+slow) default_key_delay=0.3 default_type_delay=0.12 ;;
+normal) default_key_delay=0.15 default_type_delay=0.06 ;;
+*) default_key_delay=0.04 default_type_delay=0.015 ;;
+esac
 KEY_DELAY="${NV_KEY_DELAY:-$(config_value key_delay)}"
-KEY_DELAY="${KEY_DELAY:-0.15}"
+KEY_DELAY="${KEY_DELAY:-$default_key_delay}"
 TYPE_DELAY="${NV_TYPE_DELAY:-$(config_value type_delay)}"
-TYPE_DELAY="${TYPE_DELAY:-0.06}"
+TYPE_DELAY="${TYPE_DELAY:-$default_type_delay}"
 
 die() {
 	echo "seatmate-nv: $*" >&2
@@ -55,9 +78,14 @@ moving (all print the resulting state as JSON)
   jump '<pattern>' ['<word>']
                           search with `/pattern`, then move with `w` until <cword> is <word>, then `zz`.
                           Use `\zs` in the pattern to land on the word directly
+  goto '<path>' ['<line>']
+                          open the file with `:edit +<line> <path>`, typed in one go, then `zz`. The fast way to show
+                          a place, without a picker or LSP (default with `navigation: direct`)
   open '<query>' '<expected path>' [--key '<keys>']
-                          open a file through the picker: open it with the find_file key (from --key, the user's
-                          instructions or the cached action table; otherwise the installed picker's command), type
+                          with `navigation: direct`: the same as `goto '<expected path>'`.
+                          With `navigation: keys`: open a file through the picker: open it with the find_file key
+                          (from --key, the user's instructions or the cached action table; otherwise the installed
+                          picker's command), type
                           the query, check that the selected candidate contains <expected path>, then <CR>. On a
                           mismatch it prints the selection and the screen and leaves the picker open (exit 1)
   keys '<keys>'...        send keys in Vim notation (<leader>, <CR>, <Esc>, <C-o>, <Down>...)
@@ -564,6 +592,33 @@ find_file_key() {
 	return 1
 }
 
+# The fast way to show a place: `:edit +<line> <path>`, typed in one go, then `zz`. No picker, no LSP round trip.
+cmd_goto() {
+	local path=${1:-} line=${2:-} esc cmd n
+	[ -n "$path" ] || die "goto: expected '<path>' ['<line>']"
+	if [ -n "$line" ] && ! [[ "$line" =~ ^[0-9]+$ ]]; then
+		die "goto: line must be a number: $line"
+	fi
+	esc=$(remote_expr "fnameescape($(vquote "$path"))")
+	cmd=":edit ${line:+"+$line "}$esc"
+	mux_send_special "$PANE" esc
+	mux_send_literal "$PANE" "$cmd"
+	mux_send_special "$PANE" cr
+	for n in $(seq 1 30); do
+		if [ "$(call_lua check "file:$path")" = "true" ] &&
+			{ [ -z "$line" ] || [ "$(call_lua check "line:$line")" = "true" ]; }; then
+			send_keys "zz" "$KEY_DELAY"
+			call_lua state
+			return
+		fi
+		sleep 0.1
+	done
+	call_lua state
+	echo "--- screen"
+	mux_capture "$PANE"
+	die "goto: nvim did not open $path${line:+ at line $line} (an unsaved buffer blocks :edit, or the path is wrong)"
+}
+
 # Opening a file through the picker took five calls (keys, wait, type, screen, go), and the screen looked stuck while
 # the agent decided each next call. This does the same keys in one call.
 cmd_open() {
@@ -582,6 +637,10 @@ cmd_open() {
 	done
 	if [ -z "$query" ] || [ -z "$expected" ]; then
 		die "open: expected '<query>' '<expected path>' [--key '<keys>']"
+	fi
+	if [ "$NAVIGATION" = direct ]; then
+		cmd_goto "$expected"
+		return
 	fi
 
 	[ -n "$key" ] || key=$(find_file_key) || key=$(call_lua picker_open_command)
@@ -614,12 +673,17 @@ keymaps_hash() {
 
 cmd_actions() {
 	local f
-	f="$CACHE_DIR/actions-$(keymaps_hash).md"
-	if [ -f "$f" ]; then
-		echo "cached: $f"
-		cat "$f"
+	echo "navigation: $NAVIGATION, typing_speed: ${TYPING_SPEED:-fast} (key_delay $KEY_DELAY, type_delay $TYPE_DELAY)"
+	if [ "$NAVIGATION" = direct ]; then
+		echo "action table: not used with navigation: direct (move with goto, jump and nvim's built-in keys)"
 	else
-		echo "MISSING: build the action table from \`seatmate-nv keymaps\`, then save it with \`seatmate-nv actions-save\`"
+		f="$CACHE_DIR/actions-$(keymaps_hash).md"
+		if [ -f "$f" ]; then
+			echo "cached: $f"
+			cat "$f"
+		else
+			echo "MISSING: build the action table from \`seatmate-nv keymaps\`, then save it with \`seatmate-nv actions-save\`"
+		fi
 	fi
 	# Always say whether there is an instructions file, so "none" is not mistaken for "not printed"
 	echo
@@ -704,6 +768,7 @@ main() {
 	actions-save) cmd_actions_save "$1" ;;
 	go) cmd_go "$@" ;;
 	open) cmd_open "$@" ;;
+	goto) cmd_goto "$@" ;;
 	jump) cmd_jump "$@" ;;
 	keys)
 		local k

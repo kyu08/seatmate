@@ -17,7 +17,7 @@ An agent skill that drives your editor and walks you through code, like a seatma
 </div>
 
 # 🛠️ Features
-- Moves with your own keys. It reads your keymaps once (picker, go-to-definition, references, hover) and uses them, so you see the same screens you would see yourself
+- Moves fast. By default it opens each place directly with `:edit`, without pickers. With `navigation: keys` it reads your keymaps once (picker, go-to-definition, references, hover) and moves with them instead, so you see the same screens you would see yourself
 - Starts with the big picture. Before the first step, an overview in the editor says what the flow or change is for, how its pieces relate (a small diagram) and what to watch for
 - Explains next to the code. Each step's explanation appears in callouts right under the lines it talks about, so you read the code and the explanation together instead of switching to the chat
 - Shows where you are. A small route map in the corner lists the steps, marks the current one and what it calls; the lines under discussion get a bracket in the sign column
@@ -59,14 +59,16 @@ The agent posts the route first, then shows one step at a time. Say "next" to mo
 Nothing needs configuring. To adjust it, write `~/.config/seatmate/instructions.md`:
 
 ```markdown
-key_delay: 0.25
+navigation: keys
+typing_speed: normal
 find_file: <leader>ff
 
 Keep each step to a single function.
 ```
 
-- `key_delay` / `type_delay`: seconds between keys and between typed characters
-- `find_file: <leader>ff` and similar lines override the keys seatmate detected
+- `navigation`: `direct` (default) opens files and lines with `:edit`. `keys` moves with your own keymaps and picker
+- `typing_speed`: `fast` (default), `normal` or `slow`. `key_delay` / `type_delay` set the seconds between keys and between typed characters as numbers instead
+- `find_file: <leader>ff` and similar lines override the keys seatmate detected (with `navigation: keys`)
 - Anything else is read by the agent as guidance
 
 # 🧑‍💻 Contributing
