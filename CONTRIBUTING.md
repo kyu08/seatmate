@@ -8,7 +8,7 @@ AI tools have made it easier to create and submit malicious pull requests. This 
 When reporting a bug, please include:
 
 - Neovim version (`nvim --version`)
-- tmux version (`tmux -V`)
+- tmux version (`tmux -V`) or herdr version (`herdr --version`)
 - Your coding agent and its version (e.g. `claude --version`, `codex --version`)
 - OS (e.g. `uname -a`, or `sw_vers` on macOS)
 - bash version (`bash --version`)

@@ -28,7 +28,7 @@ seatmate is an Agent Skill (`SKILL.md`), so it is meant for any coding agent tha
 
 - Agents: Claude Code (tested). Codex CLI, GitHub Copilot CLI, Gemini CLI and Cursor read the same skill format; they should work but are not tested yet
 - Editors: Neovim 0.10 or later. Others are not supported yet
-- Terminal multiplexer: tmux, with the agent and the editor in two panes of the same window
+- Terminal multiplexer: tmux or [herdr](https://herdr.dev), with the agent and the editor in two panes of the same window (a tab in herdr)
 - OS: macOS and Linux
 
 # 📦 Installation
@@ -48,7 +48,7 @@ If your agent runs commands in a sandbox, allow `seatmate-nv`. For Claude Code, 
 See [INSTALL.md](INSTALL.md).
 
 # 🚀 Usage
-Open Neovim in a tmux pane next to your agent and ask, in your own words:
+Open Neovim in a tmux or herdr pane next to your agent and ask, in your own words:
 
 - "Walk me through how signup reaches the database in nvim"
 - "Review the changes on this branch with me in the editor"

@@ -204,5 +204,5 @@ After the last step, or when the user stops: `seatmate-nv clear`, `seatmate-nv m
 
 ## References
 - `references/pickers.md`: picker behaviour and the command fallbacks when the user has no mapping or no picker
-- `references/mux/<name>.md`: notes for the terminal multiplexer in use (`tmux`)
+- `references/mux/<name>.md`: notes for the terminal multiplexer in use (`tmux`, `herdr`)
 - `references/agents/<name>.md`: setup and wording specific to the coding agent running this skill (`claude-code`)
