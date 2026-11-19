@@ -143,9 +143,12 @@ load_mux() {
 			name=tmux
 		elif [ "${HERDR_ENV:-}" = 1 ]; then
 			name=herdr
+		elif [ -n "${HC_TERMINAL_ID:-}" ]; then
+			# A terminal of the herdr desktop app (herdr-core), not a pane of the herdr TUI
+			name=herdr-app
 		fi
 	fi
-	[ -n "$name" ] || die "not running inside a supported terminal multiplexer (supported: tmux, herdr)"
+	[ -n "$name" ] || die "not running inside a supported terminal multiplexer (supported: tmux, herdr, herdr-app)"
 	[ -f "$SCRIPT_DIR/mux/$name.sh" ] || die "no backend for multiplexer: $name"
 	# shellcheck source=/dev/null
 	source "$SCRIPT_DIR/mux/$name.sh"

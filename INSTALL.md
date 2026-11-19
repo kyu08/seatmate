@@ -1,5 +1,5 @@
 # Install
-seatmate is a standard Agent Skill: the `skills/seatmate/` directory. Install it the way your agent installs skills, then let `seatmate-nv` run outside the agent's sandbox if it has one. `seatmate-nv` needs to reach the terminal multiplexer's socket (tmux or herdr) and Neovim's RPC socket, which sandboxes block by default.
+seatmate is a standard Agent Skill: the `skills/seatmate/` directory. Install it the way your agent installs skills, then let `seatmate-nv` run outside the agent's sandbox if it has one. `seatmate-nv` needs to reach the terminal multiplexer's socket (tmux, herdr or herdr-core) and Neovim's RPC socket, which sandboxes block by default.
 
 ## Contents
 - [Claude Code](#claude-code)

@@ -28,7 +28,7 @@ seatmate is an Agent Skill (`SKILL.md`), so it is meant for any coding agent tha
 
 - Agents: Claude Code (tested). Codex CLI, GitHub Copilot CLI, Gemini CLI and Cursor read the same skill format; they should work but are not tested yet
 - Editors: Neovim 0.10 or later. Others are not supported yet
-- Terminal multiplexer: tmux or [herdr](https://herdr.dev), with the agent and the editor in two panes of the same window (a tab in herdr)
+- Terminal multiplexer: tmux or [herdr](https://herdr.dev) (the TUI or the desktop app), with the agent and the editor in two panes of the same window (a tab in herdr)
 - OS: macOS and Linux
 
 # 📦 Installation
