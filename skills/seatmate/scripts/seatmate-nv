@@ -16,10 +16,11 @@ CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/seatmate"
 CONFIG_DIR="${SEATMATE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/seatmate}"
 CONFIG_YAML="$CONFIG_DIR/config.yaml"
 INSTRUCTIONS_FILE="$CONFIG_DIR/instructions.md"
-DOCS_URL="https://github.com/kyu08/seatmate/blob/main/docs/configuration.md"
+# Every setting with its default and an explanation, and examples of instructions
+DEFAULTS_URL="https://github.com/kyu08/seatmate/blob/main/docs/config"
 
 # Reads one value from config.yaml without a YAML library: a top-level key (`typing_speed`) or a key one level under a
-# top-level map (`keys.find_file`). Only what docs/configuration.md describes: scalars, optional quotes, # comments.
+# top-level map (`keys.find_file`). Only what docs/config/config.yaml describes: scalars, optional quotes, # comments.
 yaml_get() {
 	[ -f "$CONFIG_YAML" ] || return 0
 	awk -v want="$1" '
@@ -736,7 +737,7 @@ create_config_files() {
 	if [ ! -f "$CONFIG_YAML" ]; then
 		cat >"$CONFIG_YAML" <<EOF
 # seatmate settings. Everything is optional; while a setting is commented out, its default applies.
-# All settings, their values and defaults: $DOCS_URL
+# Every setting with its default value and what it does: $DEFAULTS_URL/config.yaml
 #
 # navigation: direct     # direct | keys
 # typing_speed: fast     # fast | normal | slow
@@ -749,7 +750,8 @@ EOF
 		cat >"$INSTRUCTIONS_FILE" <<EOF
 <!--
 seatmate instructions: guidance the agent follows on every tour, written in your own words,
-e.g. "Keep each step to a single function." Settings go in config.yaml next to this file: $DOCS_URL
+e.g. "Keep each step to a single function." Examples: $DEFAULTS_URL/instructions.md
+Settings go in config.yaml next to this file.
 -->
 EOF
 		echo "created: $INSTRUCTIONS_FILE (tell the user it is there)"

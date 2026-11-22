@@ -74,7 +74,7 @@ keys:
 Keep each step to a single function.
 ```
 
-All settings and their defaults: [docs/configuration.md](docs/configuration.md)
+Every setting with its default and what it does: [docs/config/config.yaml](docs/config/config.yaml). Examples of instructions: [docs/config/instructions.md](docs/config/instructions.md)
 
 # 🧑‍💻 Contributing
 Bug reports, feature requests and questions are welcome as [issues](https://github.com/kyu08/seatmate/issues). Pull requests from outside contributors are not accepted. See [CONTRIBUTING.md](CONTRIBUTING.md) for why, and for what to include in a bug report.

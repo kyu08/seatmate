@@ -226,8 +226,13 @@ out=$("$NV" actions)
 check "actions is missing before saving" "$out" "MISSING"
 check "actions creates a missing config.yaml" "$out" "created: $SEATMATE_CONFIG_DIR/config.yaml"
 check "actions creates a missing instructions.md" "$out" "created: $SEATMATE_CONFIG_DIR/instructions.md"
-check "config.yaml links to the settings" "$(cat "$SEATMATE_CONFIG_DIR/config.yaml")" "docs/configuration.md"
-check "instructions.md links to the settings" "$(cat "$SEATMATE_CONFIG_DIR/instructions.md")" "docs/configuration.md"
+check "config.yaml links to the defaults" "$(cat "$SEATMATE_CONFIG_DIR/config.yaml")" "docs/config/config.yaml"
+check "instructions.md links to the examples" "$(cat "$SEATMATE_CONFIG_DIR/instructions.md")" "docs/config/instructions.md"
+# docs/config/config.yaml lists the defaults; it must say the same as seatmate-nv
+mkdir -p "$WORK/defaults" && cp "$ROOT/docs/config/config.yaml" "$ROOT/docs/config/instructions.md" "$WORK/defaults/"
+out=$(SEATMATE_CONFIG_DIR="$WORK/defaults" NV_NAVIGATION='' NV_KEY_DELAY='' NV_TYPE_DELAY='' "$NV" actions)
+check "docs/config/config.yaml matches the defaults" "$out" "navigation: direct, typing_speed: fast (key_delay 0.04, type_delay 0.015)"
+check "defaults without the file" "$(SEATMATE_CONFIG_DIR="$WORK/empty" NV_NAVIGATION='' NV_KEY_DELAY='' NV_TYPE_DELAY='' "$NV" actions)" "navigation: direct, typing_speed: fast (key_delay 0.04, type_delay 0.015)"
 out=$("$NV" actions)
 if [[ "$out" == *"created:"* ]]; then fail "actions creates the file only once" "$out"; else pass "actions creates the file only once"; fi
 "$NV" actions-save 'find_file: <leader>ff' >/dev/null

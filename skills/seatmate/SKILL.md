@@ -187,7 +187,7 @@ avoid: f (pounce.nvim), t (demicolon)
 - List keys to avoid under `avoid`: built-in motions remapped to something else
 
 ## User instructions
-Users adjust this skill with two files in `~/.config/seatmate/` (`$XDG_CONFIG_HOME/seatmate/`, or the directory in `$SEATMATE_CONFIG_DIR`). The first `setup` creates both with only a comment that links to the list of settings (`seatmate-nv` prints `created: <path>`; tell the user in one line that the files are there to adjust tours). `seatmate-nv actions` prints both after the action table. All settings: `docs/configuration.md` in the seatmate repository.
+Users adjust this skill with two files in `~/.config/seatmate/` (`$XDG_CONFIG_HOME/seatmate/`, or the directory in `$SEATMATE_CONFIG_DIR`). The first `setup` creates both with only a comment that links to the list of settings (`seatmate-nv` prints `created: <path>`; tell the user in one line that the files are there to adjust tours). `seatmate-nv actions` prints both after the action table. Every setting with its default and an explanation: `docs/config/config.yaml` in the seatmate repository.
 
 - `config.yaml`: settings that `seatmate-nv` reads itself, so you do not apply them
   - `navigation: direct` (default) or `keys` picks how to move (see "Moving")
