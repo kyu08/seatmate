@@ -19,7 +19,7 @@ INIT="$ROOT/tests/init/$PICKER.lua"
 WORK=$(mktemp -d)
 SERVER="seatmate-test-$$"
 export XDG_CACHE_HOME="$WORK/cache"
-export SEATMATE_CONFIG="$WORK/instructions.md"
+export SEATMATE_CONFIG_DIR="$WORK/config"
 export NV_KEY_DELAY=0.02 NV_TYPE_DELAY=0.02
 
 tm() { tmux -L "$SERVER" -f /dev/null "$@"; }
@@ -224,11 +224,25 @@ fi
 step "9. action cache and user instructions"
 out=$("$NV" actions)
 check "actions is missing before saving" "$out" "MISSING"
-check "actions reports a missing instructions file" "$out" "instructions: none ($SEATMATE_CONFIG)"
+check "actions creates a missing config.yaml" "$out" "created: $SEATMATE_CONFIG_DIR/config.yaml"
+check "actions creates a missing instructions.md" "$out" "created: $SEATMATE_CONFIG_DIR/instructions.md"
+check "config.yaml links to the settings" "$(cat "$SEATMATE_CONFIG_DIR/config.yaml")" "docs/configuration.md"
+check "instructions.md links to the settings" "$(cat "$SEATMATE_CONFIG_DIR/instructions.md")" "docs/configuration.md"
+out=$("$NV" actions)
+if [[ "$out" == *"created:"* ]]; then fail "actions creates the file only once" "$out"; else pass "actions creates the file only once"; fi
 "$NV" actions-save 'find_file: <leader>ff' >/dev/null
 check "actions returns the saved table" "$("$NV" actions)" "find_file: <leader>ff"
-printf 'key_delay: 0.02\nAlways show tests too.\n' >"$SEATMATE_CONFIG"
+printf 'Always show tests too.\n' >"$SEATMATE_CONFIG_DIR/instructions.md"
 check "actions appends user instructions" "$("$NV" actions)" "Always show tests too."
+# config.yaml: top-level settings, a map one level down, quotes and comments; instructions.md is never parsed
+printf '# comment\ntyping_speed: slow   # slower\nkey_delay: "0.02"\nkeys:\n  find_file: <leader>fy\n' >"$SEATMATE_CONFIG_DIR/config.yaml"
+printf 'navigation: keys\n' >>"$SEATMATE_CONFIG_DIR/instructions.md"
+out=$(NV_NAVIGATION='' NV_KEY_DELAY='' NV_TYPE_DELAY='' "$NV" actions)
+check "config.yaml sets typing_speed" "$out" "typing_speed: slow"
+check "key_delay in config.yaml wins over typing_speed" "$out" "key_delay 0.02, type_delay 0.12"
+check "a kv line in instructions.md is not a setting" "$out" "navigation: direct"
+check "actions prints config.yaml" "$out" "find_file: <leader>fy"
+printf 'key_delay: 0.02\n' >"$SEATMATE_CONFIG_DIR/config.yaml"
 
 # 10. picker detection
 step "10. picker detection"

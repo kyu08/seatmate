@@ -10,17 +10,51 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GUIDE_LUA="$SCRIPT_DIR/guide.lua"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/seatmate"
-# Optional, user-written. Free-form instructions for the agent, plus a few settings read here (`key_delay: 0.2`).
-CONFIG_FILE="${SEATMATE_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/seatmate/instructions.md}"
+# Both files are optional and user-written; the first `actions` (or `setup`) creates them with only a comment.
+# config.yaml: settings read here and key overrides for the action table. instructions.md: free-form guidance for the
+# agent, never parsed.
+CONFIG_DIR="${SEATMATE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/seatmate}"
+CONFIG_YAML="$CONFIG_DIR/config.yaml"
+INSTRUCTIONS_FILE="$CONFIG_DIR/instructions.md"
+DOCS_URL="https://github.com/kyu08/seatmate/blob/main/docs/configuration.md"
+
+# Reads one value from config.yaml without a YAML library: a top-level key (`typing_speed`) or a key one level under a
+# top-level map (`keys.find_file`). Only what docs/configuration.md describes: scalars, optional quotes, # comments.
+yaml_get() {
+	[ -f "$CONFIG_YAML" ] || return 0
+	awk -v want="$1" '
+		/^[[:space:]]*(#|$)/ { next }
+		{
+			line = $0
+			indent = match(line, /[^ ]/) - 1
+			sub(/^ +/, "", line)
+			i = index(line, ":")
+			if (i == 0) next
+			k = substr(line, 1, i - 1)
+			v = substr(line, i + 1)
+			sub(/^[ \t]+/, "", v)
+			sub(/[ \t]+#.*$/, "", v)
+			sub(/[ \t]+$/, "", v)
+			if (v ~ /^".*"$/ || v ~ /^\047.*\047$/) v = substr(v, 2, length(v) - 2)
+			if (indent == 0) { parent = k; path = k } else { path = parent "." k }
+			if (path == want && v != "") val = v
+		}
+		END { if (val != "") print val }
+	' "$CONFIG_YAML"
+}
 
 config_value() {
-	[ -f "$CONFIG_FILE" ] || return 0
-	sed -n "s/^$1:[[:space:]]*\([0-9.]*\)[[:space:]]*$/\1/p" "$CONFIG_FILE" | tail -n 1
+	local v
+	v=$(yaml_get "$1")
+	[[ "$v" =~ ^[0-9]*\.?[0-9]+$ ]] && echo "$v"
+	return 0
 }
 
 config_word() {
-	[ -f "$CONFIG_FILE" ] || return 0
-	sed -n "s/^$1:[[:space:]]*\([a-z]*\)[[:space:]]*$/\1/p" "$CONFIG_FILE" | tail -n 1
+	local v
+	v=$(yaml_get "$1")
+	[[ "$v" =~ ^[a-z]+$ ]] && echo "$v"
+	return 0
 }
 
 # Environment variables win over the config file, which wins over the defaults
@@ -69,7 +103,7 @@ exit codes: 1 error, 2 several nvim panes (see above), 3 blocked by the agent's 
 user; do not retry outside the sandbox)
   keymaps [--all]         dump keymaps, lazy.nvim key specs, user commands and installed pickers as JSON
   actions                 print the cached action table for the current keymaps (or MISSING), followed by the
-                          user's instructions file, or `instructions: none (<path>)`
+                          user's config.yaml and instructions.md (both created with only a comment when missing)
   actions-save '<text>'   cache the action table for the current keymaps
 
 moving (all print the resulting state as JSON)
@@ -84,7 +118,7 @@ moving (all print the resulting state as JSON)
   open '<query>' '<expected path>' [--key '<keys>']
                           with `navigation: direct`: the same as `goto '<expected path>'`.
                           With `navigation: keys`: open a file through the picker: open it with the find_file key
-                          (from --key, the user's instructions or the cached action table; otherwise the installed
+                          (from --key, keys.find_file in config.yaml or the cached action table; otherwise the installed
                           picker's command), type
                           the query, check that the selected candidate contains <expected path>, then <CR>. On a
                           mismatch it prints the selection and the screen and leaves the picker open (exit 1)
@@ -575,21 +609,22 @@ report_offscreen() {
 	fi
 }
 
-# find_file key from the user's instructions (they win) or the cached action table, without its note:
+# find_file key from `keys.find_file` in config.yaml (it wins) or the cached action table, without its note:
 # "find_file: <leader>p (telescope)" -> "<leader>p"
 find_file_key() {
 	local f line value
-	for f in "$CONFIG_FILE" "$CACHE_DIR/actions-$(keymaps_hash).md"; do
-		[ -f "$f" ] || continue
-		line=$(grep -m 1 '^find_file:' "$f" || true)
-		if [ -n "$line" ]; then
-			value=${line#find_file:}
-			value=${value#"${value%%[![:space:]]*}"}
-			echo "${value%% (*}"
-			return 0
-		fi
-	done
-	return 1
+	value=$(yaml_get keys.find_file)
+	if [ -n "$value" ]; then
+		echo "$value"
+		return 0
+	fi
+	f="$CACHE_DIR/actions-$(keymaps_hash).md"
+	[ -f "$f" ] || return 1
+	line=$(grep -m 1 '^find_file:' "$f" || true)
+	[ -n "$line" ] || return 1
+	value=${line#find_file:}
+	value=${value#"${value%%[![:space:]]*}"}
+	echo "${value%% (*}"
 }
 
 # The fast way to show a place: `:edit +<line> <path>`, typed in one go, then `zz`. No picker, no LSP round trip.
@@ -685,13 +720,39 @@ cmd_actions() {
 			echo "MISSING: build the action table from \`seatmate-nv keymaps\`, then save it with \`seatmate-nv actions-save\`"
 		fi
 	fi
-	# Always say whether there is an instructions file, so "none" is not mistaken for "not printed"
+	create_config_files
 	echo
-	if [ -f "$CONFIG_FILE" ]; then
-		echo "# user instructions ($CONFIG_FILE). These win over the action table and SKILL.md"
-		cat "$CONFIG_FILE"
-	else
-		echo "instructions: none ($CONFIG_FILE)"
+	echo "# user settings ($CONFIG_YAML). Entries under keys: replace those of the action table"
+	cat "$CONFIG_YAML"
+	echo
+	echo "# user instructions ($INSTRUCTIONS_FILE). These win over the action table and SKILL.md"
+	cat "$INSTRUCTIONS_FILE"
+}
+
+# Users only learn that the files exist, and what they can hold, if they are there to open. They hold nothing but a
+# comment: writing the defaults out would pin them, so a later change of a default would never reach this user.
+create_config_files() {
+	mkdir -p "$CONFIG_DIR"
+	if [ ! -f "$CONFIG_YAML" ]; then
+		cat >"$CONFIG_YAML" <<EOF
+# seatmate settings. Everything is optional; while a setting is commented out, its default applies.
+# All settings, their values and defaults: $DOCS_URL
+#
+# navigation: direct     # direct | keys
+# typing_speed: fast     # fast | normal | slow
+# keys:                  # with navigation: keys, replaces entries of the action table
+#   find_file: <leader>ff
+EOF
+		echo "created: $CONFIG_YAML (commented-out settings; tell the user it is there)"
+	fi
+	if [ ! -f "$INSTRUCTIONS_FILE" ]; then
+		cat >"$INSTRUCTIONS_FILE" <<EOF
+<!--
+seatmate instructions: guidance the agent follows on every tour, written in your own words,
+e.g. "Keep each step to a single function." Settings go in config.yaml next to this file: $DOCS_URL
+-->
+EOF
+		echo "created: $INSTRUCTIONS_FILE (tell the user it is there)"
 	fi
 }
 

@@ -56,20 +56,25 @@ Open Neovim in a tmux or herdr pane next to your agent and ask, in your own word
 The agent posts the route first, then shows one step at a time. Say "next" to move on.
 
 # ⚙️ Customizing
-Nothing needs configuring. To adjust it, write `~/.config/seatmate/instructions.md`:
+Nothing needs configuring. The first tour creates two files in `~/.config/seatmate/` with only a comment in them:
+
+- `config.yaml`: settings
+- `instructions.md`: guidance for the agent in your own words
+
+```yaml
+# config.yaml
+navigation: keys         # direct (default) opens each place with :edit; keys moves with your keymaps and picker
+typing_speed: normal     # fast (default) | normal | slow
+keys:
+  find_file: <leader>ff  # overrides a key seatmate detected (with navigation: keys)
+```
 
 ```markdown
-navigation: keys
-typing_speed: normal
-find_file: <leader>ff
-
+<!-- instructions.md -->
 Keep each step to a single function.
 ```
 
-- `navigation`: `direct` (default) opens files and lines with `:edit`. `keys` moves with your own keymaps and picker
-- `typing_speed`: `fast` (default), `normal` or `slow`. `key_delay` / `type_delay` set the seconds between keys and between typed characters as numbers instead
-- `find_file: <leader>ff` and similar lines override the keys seatmate detected (with `navigation: keys`)
-- Anything else is read by the agent as guidance
+All settings and their defaults: [docs/configuration.md](docs/configuration.md)
 
 # 🧑‍💻 Contributing
 Bug reports, feature requests and questions are welcome as [issues](https://github.com/kyu08/seatmate/issues). Pull requests from outside contributors are not accepted. See [CONTRIBUTING.md](CONTRIBUTING.md) for why, and for what to include in a bug report.
