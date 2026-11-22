@@ -17,7 +17,7 @@ An agent skill that drives your editor and walks you through code, like a seatma
 </div>
 
 # 🛠️ Features
-- Moves fast. By default it opens each place directly with `:edit`, without pickers. With `navigation: keys` it reads your keymaps once (picker, go-to-definition, references, hover) and moves with them instead, so you see the same screens you would see yourself
+- Moves fast. By default it opens each place directly with `:edit`, without pickers. With `navigation: human` it moves the way you would instead: it reads your keymaps once (picker, go-to-definition, references, hover) and uses them, so you see the same screens you would see yourself
 - Starts with the big picture. Before the first step, an overview in the editor says what the flow or change is for, how its pieces relate (a small diagram) and what to watch for
 - Explains next to the code. Each step's explanation appears in callouts right under the lines it talks about, so you read the code and the explanation together instead of switching to the chat
 - Shows where you are. A small route map in the corner lists the steps, marks the current one and what it calls; the lines under discussion get a bracket in the sign column
@@ -63,10 +63,10 @@ Nothing needs configuring. The first tour creates two files in `~/.config/seatma
 
 ```yaml
 # config.yaml
-navigation: keys         # direct (default) opens each place with :edit; keys moves with your keymaps and picker
+navigation: human        # direct (default) opens each place with :edit; human moves with your keymaps and picker
 typing_speed: normal     # fast (default) | normal | slow
-keys:
-  find_file: <leader>ff  # overrides a key seatmate detected (with navigation: keys)
+keymaps:
+  find_file: <leader>ff  # overrides a keymap seatmate detected (with navigation: human)
 ```
 
 ```markdown

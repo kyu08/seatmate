@@ -20,7 +20,7 @@ INSTRUCTIONS_FILE="$CONFIG_DIR/instructions.md"
 DEFAULTS_URL="https://github.com/kyu08/seatmate/blob/main/docs/config"
 
 # Reads one value from config.yaml without a YAML library: a top-level key (`typing_speed`) or a key one level under a
-# top-level map (`keys.find_file`). Only what docs/config/config.yaml describes: scalars, optional quotes, # comments.
+# top-level map (`keymaps.find_file`). Only what docs/config/config.yaml describes: scalars, optional quotes, # comments.
 yaml_get() {
 	[ -f "$CONFIG_YAML" ] || return 0
 	awk -v want="$1" '
@@ -61,11 +61,11 @@ config_word() {
 # Environment variables win over the config file, which wins over the defaults
 
 # direct (default): open files with `:edit` and reach lines with `goto`, without pickers or the action table.
-# keys: move with the user's own keys and picker, so the user learns how to get there.
+# human: move the way the user would, with their own keymaps and picker, so the user learns how to get there.
 NAVIGATION="${NV_NAVIGATION:-$(config_word navigation)}"
 NAVIGATION="${NAVIGATION:-direct}"
 case "$NAVIGATION" in
-direct | keys) ;;
+direct | human) ;;
 *) NAVIGATION=direct ;;
 esac
 
@@ -118,8 +118,8 @@ moving (all print the resulting state as JSON)
                           a place, without a picker or LSP (default with `navigation: direct`)
   open '<query>' '<expected path>' [--key '<keys>']
                           with `navigation: direct`: the same as `goto '<expected path>'`.
-                          With `navigation: keys`: open a file through the picker: open it with the find_file key
-                          (from --key, keys.find_file in config.yaml or the cached action table; otherwise the installed
+                          With `navigation: human`: open a file through the picker: open it with the find_file key
+                          (from --key, keymaps.find_file in config.yaml or the cached action table; otherwise the installed
                           picker's command), type
                           the query, check that the selected candidate contains <expected path>, then <CR>. On a
                           mismatch it prints the selection and the screen and leaves the picker open (exit 1)
@@ -610,11 +610,11 @@ report_offscreen() {
 	fi
 }
 
-# find_file key from `keys.find_file` in config.yaml (it wins) or the cached action table, without its note:
+# find_file key from `keymaps.find_file` in config.yaml (it wins) or the cached action table, without its note:
 # "find_file: <leader>p (telescope)" -> "<leader>p"
 find_file_key() {
 	local f line value
-	value=$(yaml_get keys.find_file)
+	value=$(yaml_get keymaps.find_file)
 	if [ -n "$value" ]; then
 		echo "$value"
 		return 0
@@ -723,7 +723,7 @@ cmd_actions() {
 	fi
 	create_config_files
 	echo
-	echo "# user settings ($CONFIG_YAML). Entries under keys: replace those of the action table"
+	echo "# user settings ($CONFIG_YAML). Entries under keymaps: replace those of the action table"
 	cat "$CONFIG_YAML"
 	echo
 	echo "# user instructions ($INSTRUCTIONS_FILE). These win over the action table and SKILL.md"
@@ -739,9 +739,9 @@ create_config_files() {
 # seatmate settings. Everything is optional; while a setting is commented out, its default applies.
 # Every setting with its default value and what it does: $DEFAULTS_URL/config.yaml
 #
-# navigation: direct     # direct | keys
+# navigation: direct     # direct | human
 # typing_speed: fast     # fast | normal | slow
-# keys:                  # with navigation: keys, replaces entries of the action table
+# keymaps:               # with navigation: human, replaces entries of the action table
 #   find_file: <leader>ff
 EOF
 		echo "created: $CONFIG_YAML (commented-out settings; tell the user it is there)"

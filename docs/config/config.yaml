@@ -2,7 +2,7 @@
 # ($XDG_CONFIG_HOME/seatmate/config.yaml, or config.yaml in $SEATMATE_CONFIG_DIR)
 #
 # Every value below is the default. Copy only the lines you want to change; a setting that is missing or not valid
-# falls back to its default. Only plain values are read: one setting per line, `keys:` as the only map, optional
+# falls back to its default. Only plain values are read: one setting per line, `keymaps:` as the only map, optional
 # quotes and `#` comments.
 #
 # Environment variables win over this file: NV_NAVIGATION, NV_TYPING_SPEED, NV_KEY_DELAY, NV_TYPE_DELAY.
@@ -10,8 +10,8 @@
 # How the agent moves to each place in the code.
 #   direct: opens it with `:edit +<line> <path>`, without pickers. The agent already knows the file and line of each
 #           step, so this is the fastest.
-#   keys:   moves with your own keymaps and picker (go to definition, references, find file), so you see how to get
-#           there. The first tour reads your keymaps once to find them.
+#   human:  moves the way you would, with your own keymaps and picker (go to definition, references, find file), so
+#           you see how to get there. The first tour reads your keymaps once to find them.
 navigation: direct
 
 # How fast keys are typed: fast | normal | slow.
@@ -27,9 +27,9 @@ typing_speed: fast
 # key_delay: 0.04
 # type_delay: 0.015
 
-# With navigation: keys, seatmate builds a table of the keys it moves with from your keymaps, one entry per action
+# With navigation: human, seatmate builds a table of the keys it moves with from your keymaps, one entry per action
 # (find_file, definition, references, implementations, hover, ...; see "Action table" in skills/seatmate/SKILL.md).
 # An entry here replaces the detected one, e.g. when seatmate picked the wrong mapping. Empty by default.
-# keys:
+# keymaps:
 #   find_file: <leader>ff
 #   references: gr

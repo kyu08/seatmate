@@ -73,7 +73,7 @@ export TMUX_PANE="$AGENT"
 # Running the tests from a herdr pane would otherwise pick the herdr backend
 export NV_MUX=tmux
 # Most steps check the picker and action-table path; step 12 checks the default (navigation: direct)
-export NV_NAVIGATION=keys
+export NV_NAVIGATION=human
 
 echo "# picker=$PICKER nvim=$(nvim --version | head -1)"
 
@@ -240,8 +240,8 @@ check "actions returns the saved table" "$("$NV" actions)" "find_file: <leader>f
 printf 'Always show tests too.\n' >"$SEATMATE_CONFIG_DIR/instructions.md"
 check "actions appends user instructions" "$("$NV" actions)" "Always show tests too."
 # config.yaml: top-level settings, a map one level down, quotes and comments; instructions.md is never parsed
-printf '# comment\ntyping_speed: slow   # slower\nkey_delay: "0.02"\nkeys:\n  find_file: <leader>fy\n' >"$SEATMATE_CONFIG_DIR/config.yaml"
-printf 'navigation: keys\n' >>"$SEATMATE_CONFIG_DIR/instructions.md"
+printf '# comment\ntyping_speed: slow   # slower\nkey_delay: "0.02"\nkeymaps:\n  find_file: <leader>fy\n' >"$SEATMATE_CONFIG_DIR/config.yaml"
+printf 'navigation: human\n' >>"$SEATMATE_CONFIG_DIR/instructions.md"
 out=$(NV_NAVIGATION='' NV_KEY_DELAY='' NV_TYPE_DELAY='' "$NV" actions)
 check "config.yaml sets typing_speed" "$out" "typing_speed: slow"
 check "key_delay in config.yaml wins over typing_speed" "$out" "key_delay 0.02, type_delay 0.12"
