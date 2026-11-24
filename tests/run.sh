@@ -70,6 +70,8 @@ NVIM_PANE=$(tm split-window -h -P -F '#{pane_id}' -t t -c "$ROOT" "nvim -u '$INI
 TMUX="$(tm display-message -p '#{socket_path}'),$(tm display-message -p '#{pid}'),0"
 export TMUX
 export TMUX_PANE="$AGENT"
+# Running the tests from a herdr pane would otherwise pick the herdr backend
+export NV_MUX=tmux
 
 echo "# picker=$PICKER nvim=$(nvim --version | head -1)"
 

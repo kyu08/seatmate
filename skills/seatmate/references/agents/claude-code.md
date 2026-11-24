@@ -2,7 +2,7 @@
 Setup and wording specific to running seatmate in Claude Code.
 
 ## Sandbox
-When the Bash sandbox is on, `seatmate-nv` cannot reach the tmux socket or nvim's RPC socket (`Operation not permitted`). Add it to `sandbox.excludedCommands` in `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`), once without and once with arguments. Exceptions match the command text, so write it the way the skill calls it.
+When the Bash sandbox is on, `seatmate-nv` cannot reach the multiplexer socket (tmux, herdr or herdr-core) or nvim's RPC socket (`Operation not permitted`). Add it to `sandbox.excludedCommands` in `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`), once without and once with arguments. Exceptions match the command text, so write it the way the skill calls it.
 
 Installed as a plugin (`seatmate-nv` is on PATH through the plugin's `bin/`):
 
