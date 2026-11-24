@@ -1,94 +1,74 @@
-# seatmate
+<div align="center">
 
-![seatmate](./static/logo.png)
+<img src="./static/logo.png" alt="seatmate" />
 
 Your seatmate for reading code.
 
-seatmate is a skill for AI coding agents. Ask your agent to walk you through some code or a change, and it drives the Neovim in the pane next to it, one step at a time: it opens files with your picker, jumps with your `gd` and `gr`, shows types with your hover, highlights the lines it is talking about, and explains in chat. It feels like a colleague who rolls their chair over and says "Here, let me show you".
+`seatmate` is an [Agent Skill](https://agentskills.io) that lets your coding agent drive the editor next to it and walk you through code, one step at a time, the way a colleague would at your desk.
 
-It is made for two things:
+[![CI](https://github.com/kyu08/seatmate/actions/workflows/ci.yml/badge.svg)](https://github.com/kyu08/seatmate/actions/workflows/ci.yml)
+[![License:MIT](https://img.shields.io/static/v1?label=License&message=MIT&color=blue&style=flat)](https://github.com/kyu08/seatmate/blob/main/LICENSE)
+[![Agent Skill](https://img.shields.io/badge/Agent_Skill-SKILL.md-8A2BE2?style=flat)](https://agentskills.io)
+[![Neovim >= 0.10](https://img.shields.io/badge/Neovim-%3E%3D0.10-57A143?style=flat&logo=neovim&logoColor=white)](https://neovim.io)
+[![tmux](https://img.shields.io/badge/tmux-1BB91F?style=flat&logo=tmux&logoColor=white)](https://github.com/tmux/tmux)
 
-- Understanding existing code: "Walk me through how a request reaches the database"
-- Reviewing changes, whether a colleague's PR or what your coding agent just wrote: "Review this branch with me in the editor"
+<img src="./docs/images/demo.gif" alt="seatmate walking through a signup flow in Neovim" />
 
-## Contents
-- [How it works](#how-it-works)
-- [Requirements](#requirements)
-- [Install](#install)
-- [Usage](#usage)
-- [Customizing](#customizing)
-- [Development](#development)
-- [License](#license)
+</div>
 
-## How it works
-- The agent and Neovim sit in two panes of the same tmux window. seatmate finds the Neovim pane and connects to its RPC socket; nothing has to be configured in Neovim
-- It moves with your own keys. On first use it reads your keymaps (including lazy.nvim key specs and Lua callbacks) and works out which key opens files, jumps to definitions, shows references, and so on. The result is cached until your keymaps change
-- Keys are typed into the pane at a visible pace, so you see the picker open and narrow down the way it does when you use it yourself. Positions are checked over RPC after each move
-- Lines under discussion are marked with a bracket in the sign column (the code itself keeps its colours) and get a short note at the end of the line. Everything is removed when the tour ends
-- A small route map in the corner of Neovim lists the steps, marks the current one, and shows what it calls, so you always know where you are
-- Each step ends with an explanation in chat, and the agent waits for you before moving on, so you can ask questions along the way
-- Pickers: telescope, fzf-lua, snacks.picker and mini.pick are detected. Without any of them, seatmate falls back to built-in commands and the quickfix list
+# 🛠️ Features
+- Moves with your own keys. It reads your keymaps once (picker, go-to-definition, references, hover) and uses them, so you see the same screens you would see yourself
+- Shows where you are. A small route map in the corner lists the steps, marks the current one and what it calls; the lines under discussion get a bracket in the sign column and a short note
+- Goes one step at a time and waits for you, so you can ask questions along the way. Good for reading unfamiliar code and for reviewing a change, whether a colleague's PR or what your agent just wrote
 
-## Requirements
-- Neovim 0.10 or later
-- tmux
-- bash, and `lsof` (optional, for Neovim instances started with `--listen`)
-- macOS or Linux
-- A coding agent that supports Agent Skills (`SKILL.md`). Tested with Claude Code
+# 🤝 Works with
+seatmate is an Agent Skill (`SKILL.md`), so it is meant for any coding agent that supports skills, and for any editor. The editor and terminal multiplexer parts live in their own files so more can be added.
 
-## Install
-See [INSTALL.md](INSTALL.md). In short, for Claude Code:
+- Agents: Claude Code (tested). Codex CLI, GitHub Copilot CLI, Gemini CLI and Cursor read the same skill format; they should work but are not tested yet
+- Editors: Neovim 0.10 or later. Others are not supported yet
+- Terminal multiplexer: tmux, with the agent and the editor in two panes of the same window
+- OS: macOS and Linux
 
+# 📦 Installation
+## Claude Code
 ```sh
 claude plugin marketplace add kyu08/seatmate
 claude plugin install seatmate@seatmate
 ```
 
-If your agent runs commands in a sandbox, allow `seatmate-nv` to run outside it; INSTALL.md has the settings.
+If your agent runs commands in a sandbox, allow `seatmate-nv`. For Claude Code, in `~/.claude/settings.json`:
 
-## Usage
-Open Neovim in a pane next to your agent, then ask in your own words:
+```json
+{ "sandbox": { "excludedCommands": ["seatmate-nv", "seatmate-nv *"] } }
+```
 
-- "Show me in nvim how `CreateUser` gets from the handler to the database"
-- "Walk me through `internal/usecase` in the editor"
-- "Review the changes on this branch with me in nvim"
+## Other agents and manual installs
+See [INSTALL.md](INSTALL.md).
 
-The agent posts the route first ("1. handler → 2. usecase → 3. repository"), then takes one step at a time. Say "next" to continue, or ask anything at any step.
+# 🚀 Usage
+Open Neovim in a tmux pane next to your agent and ask, in your own words:
 
-## Customizing
-Everything works without configuration. To adjust seatmate, create `~/.config/seatmate/instructions.md` (or `$XDG_CONFIG_HOME/seatmate/instructions.md`, or the path in `$SEATMATE_CONFIG`):
+- "Walk me through how signup reaches the database in nvim"
+- "Review the changes on this branch with me in the editor"
+
+The agent posts the route first, then shows one step at a time. Say "next" to move on.
+
+# ⚙️ Customizing
+Nothing needs configuring. To adjust it, write `~/.config/seatmate/instructions.md`:
 
 ```markdown
 key_delay: 0.25
-type_delay: 0.08
 find_file: <leader>ff
 
 Keep each step to a single function.
-Always show the test for the code we are looking at.
 ```
 
 - `key_delay` / `type_delay`: seconds between keys and between typed characters
-- Lines like `find_file: <leader>ff` override what seatmate detected from your keymaps
+- `find_file: <leader>ff` and similar lines override the keys seatmate detected
 - Anything else is read by the agent as guidance
 
-For larger changes (a new terminal multiplexer, another editor, a new picker), see the files under `skills/seatmate/references/` and `skills/seatmate/scripts/mux/`, and send a pull request.
+# 🧑‍💻 Contributing
+Bug reports, feature requests and questions are welcome as [issues](https://github.com/kyu08/seatmate/issues). Pull requests from outside contributors are not accepted. See [CONTRIBUTING.md](CONTRIBUTING.md) for why, and for what to include in a bug report.
 
-## Development
-```sh
-tests/setup.sh            # clone picker plugins into .test-plugins/
-tests/run.sh none         # or telescope, fzf-lua, snacks
-```
-
-`tests/run.sh` starts its own tmux server, opens a fixture file in Neovim with a minimal config, and drives it through `seatmate-nv` the way the skill does. CI runs it for every picker on Neovim 0.10 and stable.
-
-Layout:
-
-- `skills/seatmate/SKILL.md`: what the agent follows
-- `skills/seatmate/scripts/seatmate-nv`: the command the agent runs; `guide.lua` runs inside Neovim over RPC
-- `skills/seatmate/scripts/mux/`: one file per terminal multiplexer
-- `skills/seatmate/references/`: pickers, multiplexers and agent-specific notes, read on demand
-- `bin/seatmate-nv`: entry point on PATH for plugin installs
-- `.claude-plugin/`: Claude Code plugin and marketplace manifests
-
-## License
+# 📄 License
 [MIT](LICENSE)
