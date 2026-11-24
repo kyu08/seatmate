@@ -130,6 +130,7 @@ count_marks() {
 	"$NV" expr "luaeval('#vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace(\"seatmate\"), 0, -1, {})')"
 }
 "$NV" annotate '1-2' '1:package line' >/dev/null
+# 2 signs for the range and the callout; the note's one-line range is inside 1-2, so it adds no ▶
 check "annotate adds highlights and a note" "$(count_marks)" "3"
 st=$("$NV" state)
 check "annotate scrolls the lines into view" "$st" '"visible":[1,'
@@ -148,19 +149,60 @@ out=$("$NV" annotate '1-3' '30:far away' 2>&1 >/dev/null)
 check "annotate reports off-screen notes" "$out" "offscreen: "
 check "annotate names the hidden note line" "$out" "30 (note)"
 "$NV" clear
-# Notes that do not fit after the code line go on their own line below it instead of being cut off
-count_virt_lines() {
-	"$NV" expr "luaeval('#vim.tbl_filter(function(m) return m[4].virt_lines ~= nil end, vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace(\"seatmate\"), 0, -1, {details = true}))')"
+# Notes are callouts: a rounded box on virtual lines under the code line, wrapped to the window
+callout_info() {
+	"$NV" expr "luaeval('dofile(\"$ROOT/tests/callout_info.lua\")')"
 }
-width=$("$NV" expr "luaeval('vim.api.nvim_win_get_width(0) - vim.fn.getwininfo(vim.api.nvim_get_current_win())[1].textoff')")
-# Line 27 is "func run() {" (12 cells). An eol note takes "  ◀ " (4) + text + a 2-cell margin
-fits=$((width - 12 - 4 - 2))
-"$NV" annotate "27:$(printf 'a%.0s' $(seq 1 "$fits"))" >/dev/null
-check "a note that just fits stays at the end of the line" "$(count_virt_lines)" "0"
-"$NV" annotate "27:$(printf 'a%.0s' $(seq 1 $((fits + 1))))" >/dev/null
-check "a note one cell too wide goes below the line" "$(count_virt_lines)" "1"
 "$NV" annotate '27:short' >/dev/null
-check "a short note stays at the end of the line" "$(count_virt_lines)" "0"
+read -r n rows top bottom widest usable order <<<"$(callout_info)"
+check "a note becomes one callout" "$n" "1"
+check "a short callout is a top border, one text row and a bottom border" "$rows" "3"
+check "a callout starts with a rounded top border" "$top" "╭"
+check "a callout ends with a rounded bottom border" "$bottom" "╰"
+long=$(printf 'callouts wrap long explanations at word boundaries %.0s' $(seq 1 8))
+"$NV" annotate "27:$long" >/dev/null
+read -r n rows top bottom widest usable order <<<"$(callout_info)"
+if [ "$rows" -gt 4 ] && [ "$widest" -le "$usable" ]; then
+	pass "a long callout wraps within the window ($rows rows, widest $widest of $usable)"
+else
+	fail "a long callout wraps within the window" "rows=$rows widest=$widest usable=$usable"
+fi
+"$NV" annotate '27:first paragraph\nsecond paragraph' >/dev/null
+read -r n rows top bottom widest usable order <<<"$(callout_info)"
+check "\\n in a note starts a new line in the callout" "$rows" "4"
+# Several notes are numbered in the order they are passed (reading order), not in line order
+"$NV" annotate '27:read this first' '11:then this' '18:and this last' >/dev/null
+read -r n rows top bottom widest usable order <<<"$(callout_info)"
+check "callouts are numbered in argument order" "$order" "1@27,2@11,3@18"
+check "a single note has no number" "$( "$NV" annotate '27:alone' >/dev/null; callout_info | awk '{print $7}')" "-"
+# A note can carry its own range: a bracket for the range, the callout under its last line
+sign_info() {
+	"$NV" expr "luaeval('dofile(\"$ROOT/tests/sign_info.lua\")')"
+}
+"$NV" annotate '14-17:the struct being decoded' '23:the hand-off' >/dev/null
+read -r n rows top bottom widest usable order <<<"$(callout_info)"
+check "a ranged note's callout sits under the last line of its range" "$order" "1@17,2@23"
+check "each note gets its own bracket" "$(sign_info)" "14┌,15│,16│,17└,23▶"
+# Every multi-line range is a closed bracket ┌ │ └, also when a callout hangs under its last line; only a
+# single-line range outside any multi-line one gets ▶. Adjacent ranges keep their own └ and ┌
+"$NV" annotate '1-6:first' '7-13:second' '14:third' >/dev/null
+check "adjacent ranges and a single line keep their own brackets" "$(sign_info)" "1┌,2│,3│,4│,5│,6└,7┌,8│,9│,10│,11│,12│,13└,14▶"
+"$NV" annotate '6-13' '6:on the first line' '13:on the last line' >/dev/null
+check "one-line notes on a range's ends do not break its bracket" "$(sign_info)" "6┌,7│,8│,9│,10│,11│,12│,13└"
+"$NV" annotate '11-14' '13-15' >/dev/null
+check "overlapping ranges show all their starts and ends" "$(sign_info)" "11┌,12│,13┌,14└,15└"
+# annotate reports which code each note landed on, in reading order, in the state and on stderr
+out=$("$NV" annotate '17-20:the Sub method' '11:the Add signature' 2>&1)
+check "state lists the anchors with the code text" "$out" '"anchors":[{'
+check "an anchor shows the first line of its range" "$out" 'func (c *Calculator) Sub(n int) int {'
+check "anchors are in reading order" "$out" 'notes: 1 → 17-20: func (c *Calculator) Sub(n int) int {; 2 → 11: func (c *Calculator) Add(n int) int {'
+"$NV" clear
+check "clear removes the anchors" "$("$NV" state)" '"anchors":null' 
+"$NV" clear
+# Callouts take rows: a range that fits on its own may not fit with them, and annotate still reports it
+"$NV" clear
+out=$("$NV" annotate '1-3' "30:$long" 2>&1 >/dev/null)
+check "annotate reports a callout line that is off screen" "$out" "30 (note)"
 "$NV" clear
 
 # 8. keymaps
@@ -255,6 +297,30 @@ check "map moves off a long annotated line" "$("$NV" annotate '1' "1:$long_note"
 "$NV" map clear
 check "map clear closes it" "$(count_map_wins)" "0"
 check "state has no map after clear" "$("$NV" state)" '"map":null'
+
+# 10c. overview (step 0): a centred float, not counted as a float, kept by reset, closed by map / annotate / clear
+step "10c. overview"
+count_overview_wins() {
+	"$NV" expr "luaeval('#vim.tbl_filter(function(w) return vim.bo[vim.api.nvim_win_get_buf(w)].filetype == \"seatmate-overview\" end, vim.api.nvim_list_wins())')"
+}
+"$NV" overview 'Calculator' 'Keeps a running total.' '' '  run → Add / Sub → total' '' 'Watch: both methods mutate the same receiver.'
+st=$("$NV" state)
+check "overview opens one window" "$(count_overview_wins)" "1"
+check "state reports the overview" "$st" '"overview":true'
+check "the overview is not counted as a float" "$st" '"float":false'
+"$NV" reset
+check "reset keeps the overview" "$(count_overview_wins)" "1"
+"$NV" map 'Calculator' 1 'Add' 'Sub'
+check "the first map closes the overview" "$(count_overview_wins)" "0"
+"$NV" map clear
+"$NV" overview 'Calculator' 'line'
+"$NV" annotate '11:start' >/dev/null
+check "annotate closes the overview" "$(count_overview_wins)" "0"
+"$NV" clear
+"$NV" overview 'Calculator' 'line'
+"$NV" overview clear
+check "overview clear closes it" "$(count_overview_wins)" "0"
+check "state reports no overview" "$("$NV" state)" '"overview":false'
 
 # 11. several nvim panes: connect asks which one
 step "11. several nvim panes: connect asks which one"

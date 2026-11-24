@@ -1,6 +1,6 @@
 ---
 name: seatmate
-description: Walk the user through code in the nvim running in a neighbouring terminal-multiplexer pane, one step at a time, the way a colleague would drive the user's own machine to show them around. Moves with the user's own keys (their picker, LSP jumps, lspsaga, diff views), annotates the lines being discussed, and explains in chat. Use this whenever the user wants to understand existing code or review a change (a colleague's PR, or code their coding agent just wrote) by looking at it in nvim, e.g. "show me in nvim", "walk me through how CreateUser reaches the DB", "guide me through this diff", "let's read this together", "review this branch with me in the editor", 「nvimで見せて」「処理の流れを追いながら説明して」「この差分をnvimでレビューしながら説明して」. Also use it when nvim is open next to the agent's pane and the user asks to "show" or "walk through" code, even without naming nvim.
+description: Walk the user through code in the nvim running in a neighbouring terminal-multiplexer pane, one step at a time, the way a colleague would drive the user's own machine to show them around. Moves with the user's own keys (their picker, LSP jumps, lspsaga, diff views), annotates the lines being discussed with callouts that explain them next to the code. Use this whenever the user wants to understand existing code or review a change (a colleague's PR, or code their coding agent just wrote) by looking at it in nvim, e.g. "show me in nvim", "walk me through how CreateUser reaches the DB", "guide me through this diff", "let's read this together", "review this branch with me in the editor", 「nvimで見せて」「処理の流れを追いながら説明して」「この差分をnvimでレビューしながら説明して」. Also use it when nvim is open next to the agent's pane and the user asks to "show" or "walk through" code, even without naming nvim.
 ---
 
 # seatmate
@@ -23,12 +23,13 @@ Run `seatmate-nv help` for the full list. The ones used most:
 
 - `seatmate-nv go '<keys>'`: send keys that jump (`gd`, `gr`, `<C-o>`, `<CR>` in a picker). Waits until the cursor stops moving or a picker opens, then `zz`, and prints the state
 - `seatmate-nv jump '<pattern>' ['<word>']`: `/pattern<CR>`, then `w` until the word under the cursor is `<word>`, then `zz`. Put `\zs` before the target to land on it directly: `seatmate-nv jump 'Usecase\.\zsRun(' 'Run'`
-- `seatmate-nv annotate '<from>-<to>' '<line>:<note>'...`: clears the previous step's annotations, scrolls the view so the lines are visible (the cursor stays where it is, so a following `go` still jumps from the same word), marks the ranges with a bracket in the sign column, adds end-of-line notes, prints the state
+- `seatmate-nv annotate '<from>-<to>:<note>'...`: clears the previous step's annotations, marks each range with its own bracket in the sign column, draws each note as a numbered callout box under the last line of its range, scrolls the view so it is all visible (the cursor stays where it is, so a following `go` still jumps from the same word), prints the state
 - `seatmate-nv open '<query>' '<expected path>'`: open a file through the user's picker in one call (see "Moving visibly")
 - `seatmate-nv keys '<keys>'` / `seatmate-nv type '<text>'`: send keys in Vim notation / type text literally, one character at a time
 - `seatmate-nv state`: file, line, word under cursor, visible lines, mode, open picker, LSP clients, and `floats` (text of notification and other non-picker floats)
 - `seatmate-nv screen`: what the pane shows (picker candidates, hover contents, error messages)
 - `seatmate-nv wait '<cond>'`: `picker`, `no-picker`, `float`, `lsp`, `file:<substr>`, `line:<n>`, `cword:<word>`
+- `seatmate-nv overview '<title>' '<line>'...`: step 0, a centred float with the whole picture before step 1 (see "Overview")
 - `seatmate-nv map '<title>' <step> '<step 1>' '<step 2>'... -- '<callee>'...`: show or update the route map (see "Route map")
 - `seatmate-nv reset`: close floats and pickers (not the route map), back to normal mode. `seatmate-nv clear`: remove annotations
 
@@ -46,19 +47,66 @@ Talk to the user early. Building the action table for the first time takes sever
 5. `seatmate-nv actions`. It prints this user's action table (which key does what), cached per keymap set, and then the user's instructions file, or `instructions: none (<path>)` when there is none
    - `MISSING`: first tell the user in one line, e.g. "Reading your keymaps once so I can use your own keys; this is cached afterwards". Then run `seatmate-nv keymaps`, build the table described in "Action table" below, and save it with `seatmate-nv actions-save '<table>'`. This only happens again when the user's keymaps change
    - User instructions: see "User instructions" below
-6. Show the route in nvim with `seatmate-nv map` (see "Route map")
+6. Step 0: show the overview in nvim with `seatmate-nv overview` (see "Overview"), and in chat write only `Overview — say "next" to start step 1.` Wait for the user
+7. When the user says "next", start step 1: show the route in nvim with `seatmate-nv map` (see "Route map"; this also closes the overview) and continue with "One step"
 
-In a planning or read-only mode (e.g. Claude Code's plan mode), do steps 1–5 and put the route in the plan. These subcommands do not move or draw anything on the user's screen, so they are fine before approval: `connect`, `state`, `actions`, `keymaps`, and `actions-save` (it only writes the cache file). Everything that sends keys or draws in nvim waits for approval: `keys`, `type`, `go`, `jump`, `open`, `annotate`, `map`, `reset`, `clear`. Start with step 6 after approval.
+In a planning or read-only mode (e.g. Claude Code's plan mode), do steps 1–5 and put the route in the plan. These subcommands do not move or draw anything on the user's screen, so they are fine before approval: `connect`, `state`, `actions`, `keymaps`, and `actions-save` (it only writes the cache file). Everything that sends keys or draws in nvim waits for approval: `keys`, `type`, `go`, `jump`, `open`, `annotate`, `map`, `overview`, `reset`, `clear`. Start with step 6 after approval.
+
+## Overview
+Step 0, before any code. A tour of several steps only sinks in when the reader knows the whole thing first: what it is for, which pieces take part, and how they relate. Without it each step is a detail with nothing to hang it on.
+
+`seatmate-nv overview '<title>' '<line>'...` opens a centred float (one argument per line; `''` for a blank line). Lines that fit are kept as they are, so a small diagram keeps its shape; longer lines are word-wrapped. It stays open until the first `map` or `annotate` of step 1 (or `seatmate-nv overview clear`).
+
+Put in it, in this order:
+
+1. What the flow or change is for, in one sentence
+2. The main pieces and how they relate, as a tiny diagram with the relationship on the arrows (calls / uses / defines / implements)
+3. What to watch for during the tour: 2–3 bullets
+
+For a review: what the change does as a whole, which files are the definition side and which the usage side, and the order you will read them in.
+
+```bash
+seatmate-nv overview 'Signup: request to database' \
+  'A POST /signup creates a user unless the email is already registered.' \
+  '' \
+  '  ServeHTTP ──calls──▶ Signup ──uses──▶ UserRepository ◀──implements── sqlUserRepository' \
+  '  (handler.go)         (usecase.go)     (interface)                     (repository.go: SQL)' \
+  '' \
+  'Watch for:' \
+  '- where the duplicate-email rule lives (usecase, not handler or SQL)' \
+  '- that the check and the insert are two separate calls' \
+  '- how errors become HTTP status codes on the way back'
+```
 
 ## One step
 1. Move to the place (see "Moving visibly")
 2. Update the route map: mark this step and list what it calls
-3. `seatmate-nv annotate` the lines this step is about, with one short note on the key line (about 20 characters; the explanation goes in chat)
-   - Choose ranges that fit in the window together: their span (first to last annotated line) must not exceed `height` from the state. When they do not fit, `annotate` prints `offscreen: …` with the lines the user cannot see; narrow the ranges or split the step instead of explaining lines that are off screen
-4. Explain in chat. Start with where we are ("Step 2/5: `CreateUserUsecase.Run`"), then what this code does, why it matters, and what comes next
-5. Wait for the user. "next"/"ok" moves on. A question gets an answer, with a detour in nvim if that helps, then return to the route
+3. Read the file that is open in nvim with line numbers (your own file-reading tool, or `nl -ba <file>`) and take every line number for the notes from that. Never take line numbers from diff hunk headers (`@@ -3,7 +3,7 @@`), from another version of the file, or from memory: they point at the wrong code
+4. `seatmate-nv annotate` the lines this step is about, and put the explanation itself into 2–4 notes on the relevant lines (see "Callouts"). The user reads the step in nvim, next to the code, not in chat
+   - Then check `anchors` in the printed state (also printed as `notes: 1 → 14: …`): each note's `text` must be the code it talks about. If one is off, fix the numbers and run `annotate` again before explaining
+   - Choose ranges that fit in the window together with their callouts: each callout adds 2 border rows plus its text rows under its line. When they do not fit, `annotate` prints `offscreen: …` with the lines the user cannot see; shorten the notes, narrow the ranges or split the step instead of explaining lines that are off screen
+5. In chat, write only 1–2 lines: `Step 2/4: \`SignupUsecase.Signup\` — <one-line gist>. Say "next" to continue.` Do not repeat what the callouts say. Refer to a callout by its number when useful ("callout 3 is the part to double-check")
+6. Wait for the user. "next"/"ok" moves on. A question gets an answer (in chat, with a detour in nvim if that helps), then return to the route
 
 Show one place and one point per step. Several files in one step is too much to follow.
+
+## Callouts
+Each note passed to `annotate` is drawn as a rounded box on virtual lines right under its code, indented like the code and wrapped to the window. They carry the step's explanation.
+
+- Give each note the lines it explains: `'<from>-<to>:<text>'` marks that range with its own bracket in the sign column and puts the box under the range's last line, so the box always comes after the code it talks about. `'<line>:<text>'` is a one-line range (`▶`). A plain `'<from>-<to>'` marks a range without a note
+- Every multi-line range is a closed bracket `┌ │ └`; adjacent ranges keep their own `└` and `┌`. A one-line range gets `▶` only when it is not inside a bigger range. Keep the ranges of one step apart; overlapping ranges show all their starts and ends, which is hard to read
+- Pass the notes in reading order. They are numbered 1, 2, 3… in the order given (`╭─ 1 ───╮`), which may differ from line order: the note on where this code sits in the tour usually comes first even if its range is further down. A step with a single note gets no number
+- The first callout opens with one short clause saying where this code sits in the whole tour, then what it does. Say the relationship, not the step number list (the route map already shows the order):
+  - Flow walkthrough: "Entry point of the request. Decodes the body…", "Called from ServeHTTP (step 1); hands the user to the repository (step 3)…"
+  - Change review: "Definition side of this change — used by `Signup` in step 4…", "Usage side — calls the new `FindByEmail` from step 2…"
+- The other callouts explain their ranges: what happens here, why it matters, anything worth checking
+- Keep each callout to 1–3 short sentences. Write `\n` inside a note to start a new line within the box
+
+```bash
+seatmate-nv annotate \
+  '16-20:Called from ServeHTTP (step 1). Rejects an email that is already taken before saving anything.' \
+  '25-28:Then saves through the UserRepository interface — the SQL is in step 4.\nNot atomic with the check above: two signups can race.'
+```
 
 ## Route map
 A small float in the top-right corner of the code window that stays open for the whole tour, so the user always sees where this step sits in the route and what it depends on.
@@ -138,8 +186,10 @@ For a colleague's PR or a coding agent's local changes.
 
 1. Get the whole picture with your own tools first (`git diff --stat`, `gh pr view`) and order the files for reading: callee before caller (domain → usecase → handler), or along the data flow
 2. Open the diff in nvim with the `pr_diff` / `working_tree_diff` / `changed_files` action
-3. One change per step. Say what changed, why it seems to have changed, and what to look at: possible bugs, missing tests, naming
-4. Put each concern on its line with `seatmate-nv annotate` (e.g. `'57:nil here?'`) and give the reason in chat. Make the confidence clear ("might", "worth checking whether this is intended")
+3. One change per step. In callouts, say what changed, why it seems to have changed, and what to look at: possible bugs, missing tests, naming. The first callout says which side of the change this is (definition / usage / test) and how it connects to the other steps
+4. Put each concern in a callout on its line (e.g. `'57:Can user be nil here? FindByEmail returns (nil, nil) when not found.'`). Make the confidence clear ("might", "worth checking whether this is intended"). Chat stays at 1–2 lines per step
+   - Line numbers come from the file as it is now in nvim (read it with line numbers), not from the diff's hunk headers. Check `anchors` after each `annotate`
+   - Deleted code has no line in the file. Do not hang a note about it on a nearby unrelated line. Either say it in the chat line ("also removes `WithOccupationAndMonthlySalary`"), or, when new code replaces it, put the note on the new code and say so ("replaces the removed `WithOccupationAndMonthlySalary`")
 5. Finish with a numbered list of concerns the user can paste into review comments
 
 ## Finishing
@@ -148,7 +198,7 @@ After the last step, or when the user stops: `seatmate-nv clear`, `seatmate-nv m
 ## Rules
 - Read only. Never edit or save (`:w`) files during a tour
 - Never discard the user's unsaved changes. If switching buffers fails with `E37`, ask the user
-- Chat carries the explanation; annotations are pointers. Long notes break the layout
+- Callouts carry the explanation; chat carries the step heading, answers to questions and the final summary
 
 ## References
 - `references/pickers.md`: picker behaviour and the command fallbacks when the user has no mapping or no picker

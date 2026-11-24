@@ -52,6 +52,10 @@ local KEYWORDS = {
 
 local function ensure_hl()
 	vim.api.nvim_set_hl(0, "SeatmateNote", { default = true, link = "DiagnosticVirtualTextInfo" })
+	-- Border of the callout boxes notes are drawn in
+	vim.api.nvim_set_hl(0, "SeatmateCallout", { default = true, link = "DiagnosticInfo" })
+	-- The reading-order number in a callout's top border
+	vim.api.nvim_set_hl(0, "SeatmateCalloutNumber", { default = true, bold = true, link = "DiagnosticInfo" })
 	-- The range is drawn in the sign column and the line numbers, never behind the code: a background colour
 	-- makes code hard to read with some colour schemes. Users can override these groups in their config.
 	vim.api.nvim_set_hl(0, "SeatmateRange", { default = true, link = "DiagnosticInfo" })
@@ -68,9 +72,11 @@ local function map_state()
 	return _G.seatmate_map
 end
 
+-- seatmate's own floats (the route map and the overview). They are part of the tour, not something the user
+-- opened, so float/picker detection and `reset` leave them alone.
 local function is_map_win(win)
-	local st = _G.seatmate_map
-	return st ~= nil and st.win == win
+	local st, ov = _G.seatmate_map, _G.seatmate_overview
+	return (st ~= nil and st.win == win) or (ov ~= nil and ov.win == win)
 end
 
 local function open_picker()
@@ -200,6 +206,10 @@ function M.state()
 			corner = map_state().corner or "top",
 			hidden = map_state().hidden == true,
 		} or vim.NIL,
+		-- The notes on screen and the code they are attached to, in reading order. Check after every annotate that
+		-- each `text` is the code the note talks about
+		anchors = (_G.seatmate_anchors and #_G.seatmate_anchors > 0) and _G.seatmate_anchors or vim.NIL,
+		overview = (_G.seatmate_overview ~= nil and vim.api.nvim_win_is_valid(_G.seatmate_overview.win)),
 		lsp = clients,
 		windows = wins,
 	})
@@ -269,29 +279,63 @@ end
 -- Scrolls the code window so lines first..last are visible, centred when they fit, without moving the cursor.
 -- The cursor stays where it is as long as it can stay on screen; when the range and the cursor cannot both be
 -- shown, the range wins and nvim moves the cursor into the view.
+-- Screen rows that buffer lines a..b take in the window, including wrapped lines and the virtual lines of callouts
+-- under them
+local function rows(win, a, b)
+	if b < a then
+		return 0
+	end
+	return vim.api.nvim_win_text_height(win, { start_row = a - 1, end_row = b - 1 }).all
+end
+
+-- Whether lines first..last, with their callouts, fit in the code window
+function M.rows_fit(first, last)
+	local win = code_win()
+	return tostring(rows(win, tonumber(first), tonumber(last)) <= vim.api.nvim_win_get_height(win))
+end
+
 function M.scroll_into_view(first, last)
 	local win = code_win()
 	local s, e = tonumber(first), tonumber(last)
 	local h = vim.api.nvim_win_get_height(win)
-	local count = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
 	local cursor = vim.api.nvim_win_get_cursor(win)[1]
-	local top
-	if e - s + 1 > h then
-		top = s
-	else
-		top = math.floor((s + e) / 2 - h / 2) + 1
-		-- Range constraint: s and e visible  ->  top in [e - h + 1, s]
-		local lo, hi = e - h + 1, s
-		-- Cursor constraint, applied only if compatible: cursor visible -> top in [cursor - h + 1, cursor]
-		local clo, chi = math.max(lo, cursor - h + 1), math.min(hi, cursor)
-		if clo <= chi then
-			lo, hi = clo, chi
+	local top = s
+	local need = rows(win, s, e)
+	if need <= h then
+		-- Candidates keep s..e on screen: top <= s and rows(top..e) <= h. Prefer the one that centres the range,
+		-- and among those keep the cursor on screen when possible, so the next `go` starts from where it was.
+		local want_above = math.floor((h - need) / 2)
+		local best, best_cost
+		for t = s, 1, -1 do
+			if rows(win, t, e) > h then
+				break
+			end
+			local cost = math.abs(rows(win, t, s - 1) - want_above)
+			local cursor_on = cursor >= t and rows(win, t, cursor) <= h
+			if not cursor_on then
+				cost = cost + 10000
+			end
+			if best_cost == nil or cost < best_cost then
+				best, best_cost = t, cost
+			end
 		end
-		top = math.min(math.max(top, lo), hi)
+		top = best or s
 	end
-	top = math.max(1, math.min(top, math.max(1, count - h + 1)))
+	-- If the cursor cannot stay on screen, nvim would scroll the range away to keep it visible. The range wins:
+	-- move the cursor to the nearest line that is on screen.
+	-- topfill = 0: the callout of the line just above `top` would otherwise show as filler at the top of the window,
+	-- detached from its line and looking as if it belonged to the line below it
+	local view = { topline = top, topfill = 0 }
+	local count = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+	local bottom = top
+	while bottom < count and rows(win, top, bottom + 1) <= h do
+		bottom = bottom + 1
+	end
+	if cursor < top or cursor > bottom then
+		view.lnum = math.min(math.max(cursor, top), bottom)
+	end
 	vim.api.nvim_win_call(win, function()
-		vim.fn.winrestview({ topline = top })
+		vim.fn.winrestview(view)
 	end)
 	return top
 end
@@ -312,63 +356,145 @@ local function wrap(s, width)
 	return pieces
 end
 
--- Puts a note at the end of the line. When the line plus the note does not fit in the window, an end-of-line note
--- would be cut off at the window edge, so the note goes on its own virtual line(s) under the code line instead,
--- aligned with the code's indentation and wrapped to the window width.
-function M.note(line, text)
+-- Wraps text to `width` cells at spaces; a word longer than the width is split. A literal "\n" starts a new line,
+-- so a note can have short paragraphs.
+local function wrap_words(text, width)
+	local out = {}
+	for _, para in ipairs(vim.split(text, "\\n", { plain = true })) do
+		local cur = ""
+		for word in para:gmatch("%S+") do
+			local candidate = cur == "" and word or (cur .. " " .. word)
+			if vim.fn.strdisplaywidth(candidate) <= width then
+				cur = candidate
+			else
+				if cur ~= "" then
+					table.insert(out, cur)
+				end
+				if vim.fn.strdisplaywidth(word) > width then
+					local pieces = wrap(word, width)
+					for i = 1, #pieces - 1 do
+						table.insert(out, pieces[i])
+					end
+					cur = pieces[#pieces]
+				else
+					cur = word
+				end
+			end
+		end
+		table.insert(out, cur)
+	end
+	return out
+end
+
+-- Draws a note as a callout: a rounded box on virtual lines directly under the code line, indented like the code,
+-- wrapped to the window width. Notes carry the step's explanation, so they are often a sentence or two; a box under
+-- the line reads like a speech bubble and is never cut off at the window edge the way end-of-line text is.
+-- `number` (optional) is the reading order within the step; it is drawn in the top border (`╭─ 2 ───╮`), where it
+-- stays in place however the text wraps. `first` (optional) is the first line of the note's range; `line` is its
+-- last line, under which the callout hangs.
+function M.note(line, text, number, first)
 	ensure_hl()
 	local win = code_win()
 	local buf = vim.api.nvim_win_get_buf(win)
 	-- A line past the end of the file (the agent miscounted, or the wrong file is open) would raise and abort the
 	-- whole annotate call; put the note on the last line instead
-	line = math.min(tonumber(line), vim.api.nvim_buf_line_count(buf))
+	local count = vim.api.nvim_buf_line_count(buf)
+	line = math.min(tonumber(line), count)
+	first = math.min(tonumber(first) or line, line)
 	local code = vim.api.nvim_buf_get_lines(buf, line - 1, line, false)[1] or ""
-	local textoff = vim.fn.getwininfo(win)[1].textoff
-	local width = vim.api.nvim_win_get_width(win) - textoff
-	local eol = "  ◀ " .. text
-	-- nvim leaves one blank cell between the text and an eol note, and the last column is not usable: 2 cells margin
-	if vim.fn.strdisplaywidth(code) + vim.fn.strdisplaywidth(eol) + 2 <= width then
-		vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
-			virt_text = { { eol, "SeatmateNote" } },
-			virt_text_pos = "eol",
-		})
-		return true
-	end
 
-	local indent = vim.fn.strdisplaywidth(code:match("^%s*"))
-	-- Keep at least half the window for the note text even on deeply indented lines
-	indent = math.min(indent, math.floor(width / 2))
-	local lines = {}
-	for i, piece in ipairs(wrap(text, width - indent - 2)) do
+	-- Record what the note is anchored to, so `state` can show it and the agent can see a wrong line number at once
+	-- (e.g. a number taken from a diff hunk header instead of the file)
+	local function snippet(l)
+		local t = vim.trim(vim.api.nvim_buf_get_lines(buf, l - 1, l, false)[1] or "")
+		return #t > 60 and (vim.fn.strcharpart(t, 0, 59) .. "…") or t
+	end
+	_G.seatmate_anchors = _G.seatmate_anchors or {}
+	local anchor = {
+		n = tonumber(number) or (#_G.seatmate_anchors + 1),
+		lines = first == line and tostring(line) or (first .. "-" .. line),
+		text = snippet(first),
+	}
+	if first ~= line then
+		anchor.last_text = snippet(line)
+	end
+	table.insert(_G.seatmate_anchors, anchor)
+	local textoff = vim.fn.getwininfo(win)[1].textoff
+	-- -1: the last column of the window is not usable for virtual text
+	local width = vim.api.nvim_win_get_width(win) - textoff - 1
+
+	-- Keep at least half the window for the box even on deeply indented lines
+	local indent = math.min(vim.fn.strdisplaywidth(code:match("^%s*")), math.floor(width / 2))
+	local inner = math.max(width - indent - 4, 10) -- "│ " + text + " │"
+	local pieces = wrap_words(text, inner)
+	local label = (number and number ~= "") and (" " .. number .. " ") or ""
+	-- The border must be wide enough for "─ N " plus at least one more "─"
+	local w = math.max(0, vim.fn.strdisplaywidth(label))
+	for _, p in ipairs(pieces) do
+		w = math.max(w, vim.fn.strdisplaywidth(p))
+	end
+	local pad = { string.rep(" ", indent) }
+	local top
+	if label ~= "" then
+		top = {
+			pad,
+			{ "╭─", "SeatmateCallout" },
+			{ label, "SeatmateCalloutNumber" },
+			{ string.rep("─", w + 1 - vim.fn.strdisplaywidth(label)) .. "╮", "SeatmateCallout" },
+		}
+	else
+		top = { pad, { "╭" .. string.rep("─", w + 2) .. "╮", "SeatmateCallout" } }
+	end
+	local lines = { top }
+	for _, p in ipairs(pieces) do
 		table.insert(lines, {
-			{ string.rep(" ", indent) },
-			{ (i == 1 and "▲ " or "  ") .. piece, "SeatmateNote" },
+			pad,
+			{ "│ ", "SeatmateCallout" },
+			{ p .. string.rep(" ", w - vim.fn.strdisplaywidth(p)), "SeatmateNote" },
+			{ " │", "SeatmateCallout" },
 		})
 	end
+	table.insert(lines, { pad, { "╰" .. string.rep("─", w + 2) .. "╯", "SeatmateCallout" } })
 	vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, { virt_lines = lines })
 	return true
 end
 
-function M.hl(first, last)
+-- Marks the ranges of one annotate call in the sign column, given as "s-e" strings. The glyph of each line is
+-- decided from all ranges together, so every multi-line range reads as a closed bracket:
+--   ┌ where a multi-line range starts, else └ where one ends, else │ inside one,
+--   and ▶ only for a single-line range that is not inside a multi-line one.
+-- So a one-line note on the first or last line of a bigger range does not break its ┌ / └, and adjacent ranges
+-- (one ends on 6, the next starts on 7) each keep their own └ and ┌.
+function M.hl_ranges(...)
 	ensure_hl()
 	local win = code_win()
 	local buf = vim.api.nvim_win_get_buf(win)
-	-- Clamp to the file so a range past the end still marks what exists instead of raising
 	local count = vim.api.nvim_buf_line_count(buf)
-	local s, e = math.min(tonumber(first), count), math.min(tonumber(last), count)
-	-- A bracket in the sign column: ┌ │ └ for a range, ▶ for a single line
 	if vim.wo[win].signcolumn == "no" then
 		vim.wo[win].signcolumn = "auto"
 	end
-	for l = s, e do
-		local mark = "│"
+	local starts, ends, inside, single = {}, {}, {}, {}
+	for _, r in ipairs({ ... }) do
+		local a, b = r:match("^(%d+)%-(%d+)$")
+		-- Clamp to the file so a range past the end still marks what exists instead of raising
+		local s, e = math.min(tonumber(a), count), math.min(tonumber(b), count)
 		if s == e then
-			mark = "▶"
-		elseif l == s then
-			mark = "┌"
-		elseif l == e then
-			mark = "└"
+			single[s] = true
+		else
+			starts[s], ends[e] = true, true
+			for l = s, e do
+				inside[l] = true
+			end
 		end
+	end
+	local glyphs = {}
+	for l in pairs(inside) do
+		glyphs[l] = starts[l] and "┌" or ends[l] and "└" or "│"
+	end
+	for l in pairs(single) do
+		glyphs[l] = glyphs[l] or "▶"
+	end
+	for l, mark in pairs(glyphs) do
 		vim.api.nvim_buf_set_extmark(buf, ns, l - 1, 0, {
 			sign_text = mark,
 			sign_hl_group = "SeatmateRange",
@@ -380,7 +506,22 @@ function M.hl(first, last)
 	return true
 end
 
+-- One range on its own (kept for callers outside annotate)
+function M.hl(first, last)
+	return M.hl_ranges(first .. "-" .. last)
+end
+
+-- "1 → 14: monthlySalary MonthlySalary; 2 → 18-21: if err := … " for annotate's summary line
+function M.anchor_summary()
+	local parts = {}
+	for _, a in ipairs(_G.seatmate_anchors or {}) do
+		table.insert(parts, a.n .. " → " .. a.lines .. ": " .. a.text)
+	end
+	return table.concat(parts, "; ")
+end
+
 function M.clear()
+	_G.seatmate_anchors = nil
 	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
 		if vim.api.nvim_buf_is_loaded(buf) then
 			vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
@@ -703,6 +844,8 @@ end
 
 -- map_set(title, current, step1, step2, ..., "--", callee1, callee2, ...)
 function M.map_set(title, current, ...)
+	-- Step 1 starts here: the overview has done its job
+	M.overview_clear()
 	vim.api.nvim_set_hl(0, "SeatmateMapCurrent", { default = true, link = "DiagnosticInfo" })
 	local st = map_state()
 	st.title, st.current, st.items, st.calls = title, tonumber(current), {}, {}
@@ -749,8 +892,11 @@ function M.map_avoid(first, last)
 		local function hit(row, used)
 			return row >= from and row <= to and used > ww - st.width
 		end
+		local win_row = vim.fn.win_screenpos(win)[1]
 		for l = tonumber(first), tonumber(last) do
-			local row = l - top
+			-- Screen row of the line inside the window; callouts above it push it down, so l - top is not enough
+			local sp = vim.fn.screenpos(win, l, 1).row
+			local row = sp > 0 and (sp - win_row) or (l - top)
 			local text = vim.api.nvim_buf_get_lines(buf, l - 1, l, false)[1] or ""
 			local used = textoff + vim.fn.strdisplaywidth(text)
 			for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, { l - 1, 0 }, { l - 1, -1 }, { details = true })) do
@@ -844,6 +990,71 @@ function M.picker_open_command()
 		end
 	end
 	return ""
+end
+
+-- Overview ("step 0"): a centred float with the whole picture before step 1 — what the flow or change is for, the
+-- main pieces and how they relate (a small diagram), and what to watch for. Larger than the route map. Lines are
+-- word-wrapped, except lines that already fit, so a small diagram keeps its shape. Closed by overview_clear, and
+-- automatically by the first `map` or `annotate` of step 1.
+function M.overview_set(title, ...)
+	vim.api.nvim_set_hl(0, "SeatmateOverviewTitle", { default = true, bold = true, link = "DiagnosticInfo" })
+	M.overview_clear()
+	local win = code_win()
+	local ww, wh = vim.api.nvim_win_get_width(win), vim.api.nvim_win_get_height(win)
+	local max_w = math.max(30, math.floor(ww * 0.8) - 4)
+	local lines = {}
+	for _, l in ipairs({ ... }) do
+		if vim.fn.strdisplaywidth(l) <= max_w then
+			table.insert(lines, l)
+		else
+			local indent = l:match("^%s*")
+			for _, piece in ipairs(wrap_words(l, max_w - #indent)) do
+				table.insert(lines, indent .. piece)
+			end
+		end
+	end
+	local width = vim.fn.strdisplaywidth(title) + 4
+	for _, l in ipairs(lines) do
+		width = math.max(width, vim.fn.strdisplaywidth(l))
+	end
+	-- One blank column on each side reads better than text touching the border
+	local padded = {}
+	for _, l in ipairs(lines) do
+		table.insert(padded, " " .. l)
+	end
+	width = math.min(width + 2, ww - 2)
+	local height = math.max(1, math.min(#padded, wh - 2))
+	local buf = vim.api.nvim_create_buf(false, true)
+	vim.bo[buf].filetype = "seatmate-overview"
+	vim.api.nvim_buf_set_lines(buf, 0, -1, false, padded)
+	local ov = { buf = buf }
+	ov.win = vim.api.nvim_open_win(buf, false, {
+		relative = "win",
+		win = win,
+		row = math.max(0, math.floor((wh - height) / 2) - 1),
+		col = math.max(0, math.floor((ww - width) / 2) - 1),
+		width = width,
+		height = height,
+		style = "minimal",
+		border = "rounded",
+		title = { { " " .. title .. " ", "SeatmateOverviewTitle" } },
+		title_pos = "center",
+		focusable = false,
+		zindex = 45,
+		noautocmd = true,
+	})
+	vim.wo[ov.win].wrap = false
+	_G.seatmate_overview = ov
+	return true
+end
+
+function M.overview_clear()
+	local ov = _G.seatmate_overview
+	if ov and ov.win and vim.api.nvim_win_is_valid(ov.win) then
+		vim.api.nvim_win_close(ov.win, true)
+	end
+	_G.seatmate_overview = nil
+	return true
 end
 
 return M
