@@ -148,6 +148,20 @@ out=$("$NV" annotate '1-3' '30:far away' 2>&1 >/dev/null)
 check "annotate reports off-screen notes" "$out" "offscreen: "
 check "annotate names the hidden note line" "$out" "30 (note)"
 "$NV" clear
+# Notes that do not fit after the code line go on their own line below it instead of being cut off
+count_virt_lines() {
+	"$NV" expr "luaeval('#vim.tbl_filter(function(m) return m[4].virt_lines ~= nil end, vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace(\"seatmate\"), 0, -1, {details = true}))')"
+}
+width=$("$NV" expr "luaeval('vim.api.nvim_win_get_width(0) - vim.fn.getwininfo(vim.api.nvim_get_current_win())[1].textoff')")
+# Line 27 is "func run() {" (12 cells). An eol note takes "  ◀ " (4) + text + a 2-cell margin
+fits=$((width - 12 - 4 - 2))
+"$NV" annotate "27:$(printf 'a%.0s' $(seq 1 "$fits"))" >/dev/null
+check "a note that just fits stays at the end of the line" "$(count_virt_lines)" "0"
+"$NV" annotate "27:$(printf 'a%.0s' $(seq 1 $((fits + 1))))" >/dev/null
+check "a note one cell too wide goes below the line" "$(count_virt_lines)" "1"
+"$NV" annotate '27:short' >/dev/null
+check "a short note stays at the end of the line" "$(count_virt_lines)" "0"
+"$NV" clear
 
 # 8. keymaps
 step "8. keymaps"
