@@ -72,6 +72,8 @@ export TMUX
 export TMUX_PANE="$AGENT"
 # Running the tests from a herdr pane would otherwise pick the herdr backend
 export NV_MUX=tmux
+# Most steps check the picker and action-table path; step 12 checks the default (navigation: direct)
+export NV_NAVIGATION=keys
 
 echo "# picker=$PICKER nvim=$(nvim --version | head -1)"
 
@@ -396,6 +398,24 @@ set -e
 if [ "$code" -eq 2 ]; then pass "connect exits 2 with several nvim panes"; else fail "connect exits 2 with several nvim panes" "exit $code: $out"; fi
 check "connect lists both panes" "$out" "pane id=$SECOND"
 check "connect to a chosen pane" "$("$NV" connect "$SECOND" 2>&1)" "pane=$SECOND"
+
+# 12. navigation: direct (the default): goto and open use :edit, and the action table is not needed
+step "12. navigation: direct"
+"$NV" connect "$NVIM_PANE" >/dev/null
+check "actions says the table is not used" "$(NV_NAVIGATION=direct "$NV" actions)" "action table: not used"
+check "actions shows the typing speed" "$(NV_NAVIGATION=direct "$NV" actions)" "typing_speed: fast"
+st=$(NV_NAVIGATION=direct "$NV" goto 'tests/run.sh' 12 2>&1) || true
+check "goto opens the file" "$st" 'run.sh"'
+check "goto lands on the line" "$st" '"line":12'
+st=$(NV_NAVIGATION=direct "$NV" open 'whatever' 'tests/fixtures/sample.go' 2>&1) || true
+check "open opens the expected path without a picker" "$st" 'sample.go"'
+check "open does not leave a picker" "$st" '"picker":null'
+if out=$(NV_NAVIGATION=direct "$NV" goto 'no/such/file.go' 3 2>&1); then
+	fail "goto fails on a missing file"
+else
+	check "goto fails on a missing file" "$out" "did not open no/such/file.go"
+fi
+"$NV" reset
 
 echo "# $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

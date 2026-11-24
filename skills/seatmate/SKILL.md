@@ -1,6 +1,6 @@
 ---
 name: seatmate
-description: Walk the user through code in the nvim running in a neighbouring terminal-multiplexer pane, one step at a time, the way a colleague would drive the user's own machine to show them around. Moves with the user's own keys (their picker, LSP jumps, lspsaga, diff views), annotates the lines being discussed with callouts that explain them next to the code. Use this whenever the user wants to understand existing code or review a change (a colleague's PR, or code their coding agent just wrote) by looking at it in nvim, e.g. "show me in nvim", "walk me through how CreateUser reaches the DB", "guide me through this diff", "let's read this together", "review this branch with me in the editor", 「nvimで見せて」「処理の流れを追いながら説明して」「この差分をnvimでレビューしながら説明して」. Also use it when nvim is open next to the agent's pane and the user asks to "show" or "walk through" code, even without naming nvim.
+description: Walk the user through code in the nvim running in a neighbouring terminal-multiplexer pane, one step at a time, the way a colleague would drive the user's own machine to show them around. Opens each place directly by default, or moves with the user's own keys (their picker, LSP jumps, lspsaga, diff views), and annotates the lines being discussed with callouts that explain them next to the code. Use this whenever the user wants to understand existing code or review a change (a colleague's PR, or code their coding agent just wrote) by looking at it in nvim, e.g. "show me in nvim", "walk me through how CreateUser reaches the DB", "guide me through this diff", "let's read this together", "review this branch with me in the editor", 「nvimで見せて」「処理の流れを追いながら説明して」「この差分をnvimでレビューしながら説明して」. Also use it when nvim is open next to the agent's pane and the user asks to "show" or "walk through" code, even without naming nvim.
 ---
 
 # seatmate
@@ -25,7 +25,8 @@ Run `seatmate-nv help` for the full list. The ones used most:
 - `seatmate-nv go '<keys>'`: send keys that jump (`gd`, `gr`, `<C-o>`, `<CR>` in a picker). Waits until the cursor stops moving or a picker opens, then `zz`, and prints the state
 - `seatmate-nv jump '<pattern>' ['<word>']`: `/pattern<CR>`, then `w` until the word under the cursor is `<word>`, then `zz`. Put `\zs` before the target to land on it directly: `seatmate-nv jump 'Usecase\.\zsRun(' 'Run'`
 - `seatmate-nv annotate '<from>-<to>:<note>'...`: clears the previous step's annotations, marks each range with its own bracket in the sign column, draws each note as a numbered callout box under the last line of its range, scrolls the view so it is all visible (the cursor stays where it is, so a following `go` still jumps from the same word), prints the state
-- `seatmate-nv open '<query>' '<expected path>'`: open a file through the user's picker in one call (see "Moving visibly")
+- `seatmate-nv goto '<path>' ['<line>']`: open a file at a line with `:edit +<line> <path>` in one go, then `zz`. The default way to move (see "Moving")
+- `seatmate-nv open '<query>' '<expected path>'`: open a file through the user's picker in one call, with `navigation: keys` (see "Moving")
 - `seatmate-nv keys '<keys>'` / `seatmate-nv type '<text>'`: send keys in Vim notation / type text literally, one character at a time
 - `seatmate-nv state`: file, line, word under cursor, visible lines, mode, open picker, LSP clients, and `floats` (text of notification and other non-picker floats)
 - `seatmate-nv screen`: what the pane shows (picker candidates, hover contents, error messages)
@@ -34,7 +35,7 @@ Run `seatmate-nv help` for the full list. The ones used most:
 - `seatmate-nv map '<title>' <step> '<step 1>' '<step 2>'... -- '<callee>'...`: show or update the route map (see "Route map")
 - `seatmate-nv reset`: close floats and pickers (not the route map), back to normal mode. `seatmate-nv clear`: remove annotations
 
-`go`, `jump`, `open` and `annotate` each replace 3–6 separate calls. Prefer them: every call is a pause the user sits through.
+`goto`, `go`, `jump`, `open` and `annotate` each replace 3–6 separate calls. Prefer them: every call is a pause the user sits through.
 
 ## Setup
 The user is watching nvim and sees nothing until something appears there, so get something on screen fast: start `setup` and the code exploration together, and show the route map before working out the overview.
@@ -44,10 +45,10 @@ The user is watching nvim and sees nothing until something appears there, so get
    - Exit 2: several panes run nvim. Pane numbers are on screen for 5 seconds; ask the user which one, then `seatmate-nv setup '<pane id>'`
    - No nvim found: ask the user to open nvim in a pane next to this agent, then stop
    - `state`: if `modified` is true, the user has unsaved edits in that buffer: ask before navigating away
-   - Action table: `MISSING` means it has to be built (see step 4). The instructions line follows it (see "User instructions")
+   - The first line of the actions part names the `navigation` mode (see "Moving") and the typing speed. With `navigation: direct` there is no action table. With `navigation: keys`, `MISSING` means it has to be built (see step 4). The instructions line follows it (see "User instructions")
 2. Finish planning the route with your own tools (reading files, search, LSP, `git diff`) before touching nvim. Read every remaining file on the route in the same turn (several file reads at once), not one file per turn: each turn is a pause with nothing new on screen. Exploring in nvim makes the screen wander and the user loses track
 3. Post the route as a numbered list, e.g. "1. handler → 2. usecase → 3. domain service → 4. repository → 5. DB implementation", and right away show it in nvim with step 0 (nothing marked yet): `seatmate-nv map '<title>' 0 '<step 1>' '<step 2>'...`. This is the first thing the user sees of the tour, so do it before composing the overview
-4. Only if the action table was `MISSING`: tell the user in one line, e.g. "Reading your keymaps once so I can use your own keys; this is cached afterwards". Then run `seatmate-nv keymaps`, build the table described in "Action table" below, and save it with `seatmate-nv actions-save '<table>'`. This only happens again when the user's keymaps change
+4. Only with `navigation: keys` and an action table that was `MISSING`: tell the user in one line, e.g. "Reading your keymaps once so I can use your own keys; this is cached afterwards". Then run `seatmate-nv keymaps`, build the table described in "Action table" below, and save it with `seatmate-nv actions-save '<table>'`. This only happens again when the user's keymaps change
 5. Step 0: show the overview in nvim with `seatmate-nv overview` (see "Overview"), and in chat write only `Overview — say "next" to start step 1.` Wait for the user
 6. When the user says "next", start step 1: `seatmate-nv map` with step 1 (see "Route map"; a map with step 1 or later also closes the overview) and continue with "One step"
 
@@ -80,7 +81,7 @@ seatmate-nv overview 'Signup: request to database' \
 ```
 
 ## One step
-1. Move to the place (see "Moving visibly")
+1. Move to the place (see "Moving")
 2. Update the route map: mark this step and list what it calls
 3. Read the file that is open in nvim with line numbers (your own file-reading tool, or `nl -ba <file>`) and take every line number for the notes from that. Never take line numbers from diff hunk headers (`@@ -3,7 +3,7 @@`), from another version of the file, or from memory: they point at the wrong code
 4. `seatmate-nv annotate` the lines this step is about, and put the explanation itself into 2–4 notes on the relevant lines (see "Callouts"). The user reads the step in nvim, next to the code, not in chat
@@ -123,7 +124,19 @@ seatmate-nv map 'CreateUser' 3 'handler/create_user' 'usecase/user_create' 'doma
 - It survives `reset` and buffer switches. `annotate` moves it to the bottom-right corner, or hides it for that step, when it would cover the annotated lines
 - `seatmate-nv map clear` closes it
 
-## Moving visibly
+## Moving
+`seatmate-nv actions` (and `setup`) prints the mode: `navigation: direct` (the default) or `navigation: keys` (set in the user's instructions file).
+
+### navigation: direct
+The fastest way through the tour. No pickers, no action table, no waiting for LSP: you already know from your own exploration which file and line each step shows.
+
+- Another file, or another place in the same file: `seatmate-nv goto '<path>' '<line>'`. Take the line from the file you read, like the lines for notes. `open` does the same as `goto '<expected path>'` in this mode
+- A symbol on the current screen: `seatmate-nv jump` with `\zs`
+- Back to where we were: `seatmate-nv go '<C-o>'`
+- LSP as an illustration still works without a picker: hover with `seatmate-nv keys ':lua vim.lsp.buf.hover()<CR>'`, then `seatmate-nv reset`. Do not open references or implementations lists: name the places in the note, or `goto` the one that matters
+- If `goto` fails because the current buffer has unsaved edits, ask the user before doing anything with them
+
+### navigation: keys
 Move the way the user would, using the keys from the action table. Never set the cursor over RPC: the point is that the user sees how to get there.
 
 - Definitions, references, implementations, callers: `seatmate-nv go` with the action-table key. Seeing "`gd` takes you here" is part of what the user learns
@@ -178,7 +191,8 @@ Users can adjust this skill in `~/.config/seatmate/instructions.md` (`$XDG_CONFI
 
 - Follow it over this file and over the action table. It is the user's own preference
 - Lines shaped like the action table (`find_file: <leader>ff`) replace those entries of the generated table. The table is regenerated when keymaps change, so corrections only persist here
-- `key_delay: <seconds>` and `type_delay: <seconds>` set the typing speed. `seatmate-nv` reads them itself; the environment variables `NV_KEY_DELAY` / `NV_TYPE_DELAY` win over them
+- `navigation: direct` (default) or `navigation: keys` picks how to move (see "Moving"). Environment variable: `NV_NAVIGATION`
+- `typing_speed: fast` (default), `normal` or `slow` sets the typing speed. `key_delay: <seconds>` (between the keys of a command, fast 0.04 / normal 0.15 / slow 0.3) and `type_delay: <seconds>` (between typed characters, fast 0.015 / normal 0.06 / slow 0.12) override it with a number. `seatmate-nv` reads these itself; the environment variables `NV_TYPING_SPEED`, `NV_KEY_DELAY` and `NV_TYPE_DELAY` win over them
 - Anything else is free-form guidance (step size, what to always show, language of notes, ...)
 
 When the user asks to change how tours behave from now on ("always show the tests too", "type slower"), offer to add it to this file rather than only adjusting the current session.
