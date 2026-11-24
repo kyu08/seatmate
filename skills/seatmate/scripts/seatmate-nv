@@ -414,7 +414,38 @@ cmd_annotate() {
 	done
 	# Keep the route map off the lines we just marked
 	call_lua map_avoid "$min" "$max" >/dev/null
+	report_offscreen
 	call_lua state
+}
+
+# Lists the annotated lines the user cannot see after scrolling, e.g. "offscreen: 76, 80-90", so the agent does not
+# have to compare line numbers with `visible` itself. Ranges are cut to their hidden part.
+report_offscreen() {
+	local first last height a s e lo hi
+	local -a hidden=()
+	read -r first last height <<<"$(call_lua view)"
+	for a in "${ranges[@]+"${ranges[@]}"}"; do
+		read -r s e <<<"$a"
+		if [ "$s" -lt "$first" ]; then
+			hi=$((e < first - 1 ? e : first - 1))
+			hidden+=("$([ "$s" -eq "$hi" ] && echo "$s" || echo "$s-$hi")")
+		fi
+		if [ "$e" -gt "$last" ]; then
+			lo=$((s > last + 1 ? s : last + 1))
+			hidden+=("$([ "$lo" -eq "$e" ] && echo "$e" || echo "$lo-$e")")
+		fi
+	done
+	for a in "${notes[@]+"${notes[@]}"}"; do
+		s=${a%%:*}
+		if [ "$s" -lt "$first" ] || [ "$s" -gt "$last" ]; then
+			hidden+=("$s (note)")
+		fi
+	done
+	if [ ${#hidden[@]} -gt 0 ]; then
+		local joined
+		joined=$(printf '%s, ' "${hidden[@]}")
+		echo "seatmate-nv: offscreen: ${joined%, } (visible ${first}-${last}, window ${height} lines)" >&2
+	fi
 }
 
 keymaps_hash() {
