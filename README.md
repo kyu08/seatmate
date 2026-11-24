@@ -2,7 +2,7 @@
 
 <img src="./static/logo.png" alt="seatmate" />
 
-Your seatmate for reading code.
+An agent skill that drives your editor and walks you through code, like a seatmate.
 
 `seatmate` is an [Agent Skill](https://agentskills.io) that lets your coding agent drive the editor next to it and walk you through code, one step at a time, the way a colleague would at your desk.
 
