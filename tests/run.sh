@@ -184,6 +184,15 @@ none)
 esac
 check "back in normal mode" "$("$NV" state)" '"mode":"n"'
 
+# 10a. notification floats: their text shows up in the state, so the agent sees what the user sees
+step "10a. notification text in the state"
+"$NV" expr "luaeval('(function() local b = vim.api.nvim_create_buf(false, true); vim.bo[b].filetype = \"notify\"; vim.api.nvim_buf_set_lines(b, 0, -1, false, {\"LSP: no definition found\"}); vim.api.nvim_open_win(b, false, {relative = \"editor\", row = 1, col = 1, width = 30, height = 1}); return 1 end)()')" >/dev/null
+st=$("$NV" state)
+check "state includes notification text" "$st" "no definition found"
+check "state names the float filetype" "$st" '"filetype":"notify"'
+"$NV" reset
+check "no floats after reset" "$("$NV" state)" '"floats":null'
+
 # 10b. route map: stays across reset, moves away from annotated lines, closes on map clear
 step "10b. route map"
 count_map_wins() {

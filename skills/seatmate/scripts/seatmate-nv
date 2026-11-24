@@ -63,7 +63,8 @@ showing
   map clear               close the route map
 
 reading
-  state                   file, line, cword, visible range, mode, picker, LSP clients, windows as JSON
+  state                   file, line, cword, visible range, mode, picker, LSP clients, windows, and the text of
+                          notification floats (`floats`) as JSON
   screen                  text currently shown in the nvim pane
   wait <cond> [sec]       wait until cond holds: picker | no-picker | float | lsp | file:<substr> | line:<n> |
                           cword:<word>
