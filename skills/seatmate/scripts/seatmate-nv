@@ -318,7 +318,10 @@ cmd_go() {
 	# so only treat "a picker is open" as the result when none was open before.
 	picker_before=$(call_lua check picker)
 	send_keys "$*" "$KEY_DELAY"
-	while [ "$n" -lt 60 ]; do
+	# LSP servers can take several seconds to answer the first request after they attach (gopls loads the module)
+	local max
+	max=$(awk "BEGIN{print int(${NV_GO_TIMEOUT:-10} * 10)}")
+	while [ "$n" -lt "$max" ]; do
 		sleep 0.1
 		n=$((n + 1))
 		if [ "$picker_before" = "false" ] && [ "$(call_lua check picker)" = "true" ]; then
@@ -340,7 +343,7 @@ cmd_go() {
 		last=$p
 	done
 	call_lua state
-	die "the cursor did not move within 6s (no definition/implementation found, or LSP not ready)"
+	die "the cursor did not move within ${NV_GO_TIMEOUT:-10}s (no definition/implementation found, or LSP not ready)"
 }
 
 cmd_jump() {
@@ -393,10 +396,10 @@ cmd_annotate() {
 	call_lua clear >/dev/null
 	read -r first last height <<<"$(call_lua view)"
 	if [ "$min" -lt "$first" ] || [ "$max" -gt "$last" ]; then
-		if [ $((max - min + 1)) -le "$height" ]; then
-			send_keys ":$(((min + max) / 2))<CR>zz" "$KEY_DELAY"
-		else
-			send_keys ":${min}<CR>zt" "$KEY_DELAY"
+		# Scroll the view only. Moving the cursor here (e.g. `:<line><CR>`) would take it off the word the next step
+		# jumps from, so a following `go 'gd'` would run on the wrong line.
+		call_lua scroll_into_view "$min" "$max" >/dev/null
+		if [ $((max - min + 1)) -gt "$height" ]; then
 			echo "seatmate-nv: lines ${min}-${max} do not fit in the window (${height} lines); showing from ${min}" >&2
 		fi
 	fi

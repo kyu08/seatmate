@@ -23,7 +23,7 @@ Run `seatmate-nv help` for the full list. The ones used most:
 
 - `seatmate-nv go '<keys>'`: send keys that jump (`gd`, `gr`, `<C-o>`, `<CR>` in a picker). Waits until the cursor stops moving or a picker opens, then `zz`, and prints the state
 - `seatmate-nv jump '<pattern>' ['<word>']`: `/pattern<CR>`, then `w` until the word under the cursor is `<word>`, then `zz`. Put `\zs` before the target to land on it directly: `seatmate-nv jump 'Usecase\.\zsRun(' 'Run'`
-- `seatmate-nv annotate '<from>-<to>' '<line>:<note>'...`: clears the previous step's annotations, scrolls so the lines are visible, marks the ranges with a bracket in the sign column, adds end-of-line notes, prints the state
+- `seatmate-nv annotate '<from>-<to>' '<line>:<note>'...`: clears the previous step's annotations, scrolls the view so the lines are visible (the cursor stays where it is, so a following `go` still jumps from the same word), marks the ranges with a bracket in the sign column, adds end-of-line notes, prints the state
 - `seatmate-nv keys '<keys>'` / `seatmate-nv type '<text>'`: send keys in Vim notation / type text literally, one character at a time
 - `seatmate-nv state`: file, line, word under cursor, visible lines, mode, open picker, LSP clients
 - `seatmate-nv screen`: what the pane shows (picker candidates, hover contents, error messages)
