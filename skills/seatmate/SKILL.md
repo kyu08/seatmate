@@ -24,6 +24,7 @@ Run `seatmate-nv help` for the full list. The ones used most:
 - `seatmate-nv go '<keys>'`: send keys that jump (`gd`, `gr`, `<C-o>`, `<CR>` in a picker). Waits until the cursor stops moving or a picker opens, then `zz`, and prints the state
 - `seatmate-nv jump '<pattern>' ['<word>']`: `/pattern<CR>`, then `w` until the word under the cursor is `<word>`, then `zz`. Put `\zs` before the target to land on it directly: `seatmate-nv jump 'Usecase\.\zsRun(' 'Run'`
 - `seatmate-nv annotate '<from>-<to>' '<line>:<note>'...`: clears the previous step's annotations, scrolls the view so the lines are visible (the cursor stays where it is, so a following `go` still jumps from the same word), marks the ranges with a bracket in the sign column, adds end-of-line notes, prints the state
+- `seatmate-nv open '<query>' '<expected path>'`: open a file through the user's picker in one call (see "Moving visibly")
 - `seatmate-nv keys '<keys>'` / `seatmate-nv type '<text>'`: send keys in Vim notation / type text literally, one character at a time
 - `seatmate-nv state`: file, line, word under cursor, visible lines, mode, open picker, LSP clients, and `floats` (text of notification and other non-picker floats)
 - `seatmate-nv screen`: what the pane shows (picker candidates, hover contents, error messages)
@@ -31,7 +32,7 @@ Run `seatmate-nv help` for the full list. The ones used most:
 - `seatmate-nv map '<title>' <step> '<step 1>' '<step 2>'... -- '<callee>'...`: show or update the route map (see "Route map")
 - `seatmate-nv reset`: close floats and pickers (not the route map), back to normal mode. `seatmate-nv clear`: remove annotations
 
-`go`, `jump` and `annotate` each replace 3–6 separate calls. Prefer them: every call is a pause the user sits through.
+`go`, `jump`, `open` and `annotate` each replace 3–6 separate calls. Prefer them: every call is a pause the user sits through.
 
 ## Setup
 Talk to the user early. Building the action table for the first time takes several calls, so post the route before it, not after.
@@ -47,7 +48,7 @@ Talk to the user early. Building the action table for the first time takes sever
    - User instructions: see "User instructions" below
 6. Show the route in nvim with `seatmate-nv map` (see "Route map")
 
-In a planning or read-only mode (e.g. Claude Code's plan mode), do steps 1–5 and put the route in the plan. These subcommands do not move or draw anything on the user's screen, so they are fine before approval: `connect`, `state`, `actions`, `keymaps`, and `actions-save` (it only writes the cache file). Everything that sends keys or draws in nvim waits for approval: `keys`, `type`, `go`, `jump`, `annotate`, `map`, `reset`, `clear`. Start with step 6 after approval.
+In a planning or read-only mode (e.g. Claude Code's plan mode), do steps 1–5 and put the route in the plan. These subcommands do not move or draw anything on the user's screen, so they are fine before approval: `connect`, `state`, `actions`, `keymaps`, and `actions-save` (it only writes the cache file). Everything that sends keys or draws in nvim waits for approval: `keys`, `type`, `go`, `jump`, `open`, `annotate`, `map`, `reset`, `clear`. Start with step 6 after approval.
 
 ## One step
 1. Move to the place (see "Moving visibly")
@@ -79,7 +80,9 @@ Move the way the user would, using the keys from the action table. Never set the
   - References and implementations open a picker when there are several results and jump directly when there is one. `seatmate-nv go` handles both: check `picker` in the printed state
   - Right after a file opens, LSP may not be attached yet. `seatmate-nv wait 'lsp'` before the first LSP jump in a file; on timeout, say LSP is not running and move with search instead
 - A symbol on the current screen: `seatmate-nv jump` with `\zs`. Do not use `f`/`t`/`s` unless the action table says they are unmapped; they are often remapped to plugins (pounce, flash, hop, demicolon)
-- Another file: open the picker with the find-file key, `seatmate-nv wait 'picker'`, `seatmate-nv type` part of the path, `seatmate-nv screen` to check the first candidate is the right one, then `seatmate-nv go '<CR>'`. If it is not first, move with the picker's next-item key. A picker with no candidates ignores `<CR>`
+- Another file: `seatmate-nv open '<query>' '<expected path>'`, e.g. `seatmate-nv open 'user_create' 'internal/usecase/user_create.go'`. It opens the picker with the find-file key, types the query at a visible pace, checks that the selected candidate contains the expected path, pauses so the user sees it, then opens it, all in one call
+  - On a mismatch it prints the selection and the screen and leaves the picker open: move with the picker's next-item key and `seatmate-nv go '<CR>'`, or `seatmate-nv reset` and try another query
+  - The key comes from `--key '<keys>'`, else the user's instructions or the action table, else the installed picker's command. With no picker at all, open the file with `seatmate-nv keys ':edit <path><CR>'`
   - Choose the query from `git ls-files` output, not from memory. On a typo, `seatmate-nv reset` and open the picker again
 - Use the four LSP actions as illustrations, not only to move. They let the user see facts instead of taking your word for them:
   - hover: show a type or signature you are talking about ("this returns `*User`, not `User`"), then `seatmate-nv reset`

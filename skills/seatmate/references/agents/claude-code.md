@@ -22,6 +22,6 @@ Installed by linking the skill directory: link `bin/seatmate-nv` into a director
 - Without the sandbox, nothing is needed
 
 ## Tools and modes
-- Plan mode: run the subcommands that do not touch the screen (`connect`, `state`, `actions`, `keymaps`, `actions-save`) while planning, so the plan starts from the real file and position with the action table ready. Write the route in the plan. Sending keys, `go`, `jump`, `annotate` and `map` wait until the plan is approved
+- Plan mode: run the subcommands that do not touch the screen (`connect`, `state`, `actions`, `keymaps`, `actions-save`) while planning, so the plan starts from the real file and position with the action table ready. Write the route in the plan. Sending keys, `go`, `jump`, `open`, `annotate` and `map` wait until the plan is approved
 - Reading files and searching: use Read and Grep to plan the route before touching nvim
 - Output from `seatmate-nv keymaps --all` can exceed the tool output limit; Claude Code then saves it to a file and shows a preview. Read that file in parts

@@ -737,4 +737,62 @@ function M.map_avoid(first, last)
 	return st.hidden and "hidden" or (st.corner or "top")
 end
 
+-- The candidate the open picker has selected, as text (a path for file pickers). Used by `seatmate-nv open` to
+-- check the first candidate before pressing <CR>. Empty when no picker is open or the picker is not supported.
+function M.picker_selection()
+	local name = open_picker()
+	if name == "telescope" then
+		for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+			local buf = vim.api.nvim_win_get_buf(win)
+			if vim.bo[buf].filetype == "TelescopePrompt" then
+				local ok, picker = pcall(require("telescope.actions.state").get_current_picker, buf)
+				local entry = ok and picker and picker:get_selection()
+				if entry then
+					return entry.path or entry.filename or (type(entry.value) == "string" and entry.value) or ""
+				end
+			end
+		end
+	elseif name == "snacks" then
+		local ok, pickers = pcall(function()
+			return Snacks.picker.get()
+		end)
+		local item = ok and pickers and pickers[1] and pickers[1]:current()
+		if item then
+			return item.file or item.text or ""
+		end
+	elseif name then
+		-- fzf-lua and others draw the list as text and mark the selected line with a pointer (▌, >, ❯, ➤).
+		-- The first line is the prompt, which can start with ">" too, so it is skipped.
+		for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+			local buf = vim.api.nvim_win_get_buf(win)
+			if is_float(win) and not is_map_win(win) then
+				for i, l in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+					local sel = i > 1 and (l:match("^▌%s*(.-)%s*$") or l:match("^[>❯➤]%s+(.-)%s*$"))
+					if sel and sel ~= "" then
+						return sel
+					end
+				end
+			end
+		end
+	end
+	return ""
+end
+
+-- Command that opens a file picker when the action table has no find_file key: the first installed picker in
+-- the order of references/pickers.md. Empty when no picker is installed.
+function M.picker_open_command()
+	local commands = {
+		telescope = ":Telescope find_files<CR>",
+		["fzf-lua"] = ":FzfLua files<CR>",
+		snacks = ":lua Snacks.picker.files()<CR>",
+		["mini.pick"] = ":Pick files<CR>",
+	}
+	for _, name in ipairs(installed_pickers()) do
+		if commands[name] then
+			return commands[name]
+		end
+	end
+	return ""
+end
+
 return M
