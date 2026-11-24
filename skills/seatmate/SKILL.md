@@ -37,7 +37,7 @@ Run `seatmate-nv help` for the full list. The ones used most:
 1. `seatmate-nv connect`
    - Exit 2 means several panes run nvim. Pane numbers are on screen for 5 seconds; ask the user which one, then `seatmate-nv connect '<pane id>'`
    - No nvim found: ask the user to open nvim in a pane next to this agent, then stop
-2. `seatmate-nv actions`. It prints this user's action table (which key does what), cached per keymap set, and then the user's instructions file if they have one
+2. `seatmate-nv actions`. It prints this user's action table (which key does what), cached per keymap set, and then the user's instructions file, or `instructions: none (<path>)` when there is none
    - `MISSING`: run `seatmate-nv keymaps`, build the table described in "Action table" below, save it with `seatmate-nv actions-save '<table>'`. This only happens again when the user's keymaps change
    - User instructions: see "User instructions" below
 3. `seatmate-nv state`. If `modified` is true, the user has unsaved edits in that buffer: ask before navigating away
