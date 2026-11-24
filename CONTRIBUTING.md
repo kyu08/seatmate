@@ -47,5 +47,3 @@ docs/demo/stage.sh        # tmux: claude on the left, the demo nvim on the right
 ```
 
 `stage.sh` prints a prompt to paste into the agent. Record the window, save the video as `static/demo.mp4`, then drag it into a GitHub issue or pull request comment box and put the `https://github.com/user-attachments/assets/...` URL it gives in the README. GitHub does not play a video from the repository in a README, and an upload is limited to 10 MB.
-
-`docs/demo/record.py` records an nvim-only tour without an agent: it drives the tour with `seatmate-nv`, captures the pane with `tmux capture-pane -e` and renders the frames to `docs/images/demo.gif` and `docs/images/tour.png` (needs gopls, rsvg-convert and ffmpeg). The README does not use them.
