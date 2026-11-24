@@ -17,7 +17,7 @@ An agent skill that drives your editor and walks you through code, like a seatma
 </div>
 
 # 🛠️ Features
-- Moves fast. By default it opens each place directly with `:edit`, without pickers. With `navigation: keys` it reads your keymaps once (picker, go-to-definition, references, hover) and moves with them instead, so you see the same screens you would see yourself
+- Moves fast. By default it opens each place directly with `:edit`, without pickers. With `navigation: human` it moves the way you would instead: it reads your keymaps once (picker, go-to-definition, references, hover) and uses them, so you see the same screens you would see yourself
 - Starts with the big picture. Before the first step, an overview in the editor says what the flow or change is for, how its pieces relate (a small diagram) and what to watch for
 - Explains next to the code. Each step's explanation appears in callouts right under the lines it talks about, so you read the code and the explanation together instead of switching to the chat
 - Shows where you are. A small route map in the corner lists the steps, marks the current one and what it calls; the lines under discussion get a bracket in the sign column
@@ -56,20 +56,25 @@ Open Neovim in a tmux or herdr pane next to your agent and ask, in your own word
 The agent posts the route first, then shows one step at a time. Say "next" to move on.
 
 # ⚙️ Customizing
-Nothing needs configuring. To adjust it, write `~/.config/seatmate/instructions.md`:
+Nothing needs configuring. The first tour creates two files in `~/.config/seatmate/` with only a comment in them:
+
+- `config.yaml`: settings
+- `instructions.md`: guidance for the agent in your own words
+
+```yaml
+# config.yaml
+navigation: human        # direct (default) opens each place with :edit; human moves with your keymaps and picker
+typing_speed: normal     # fast (default) | normal | slow
+keymaps:
+  find_file: <leader>ff  # overrides a keymap seatmate detected (with navigation: human)
+```
 
 ```markdown
-navigation: keys
-typing_speed: normal
-find_file: <leader>ff
-
+<!-- instructions.md -->
 Keep each step to a single function.
 ```
 
-- `navigation`: `direct` (default) opens files and lines with `:edit`. `keys` moves with your own keymaps and picker
-- `typing_speed`: `fast` (default), `normal` or `slow`. `key_delay` / `type_delay` set the seconds between keys and between typed characters as numbers instead
-- `find_file: <leader>ff` and similar lines override the keys seatmate detected (with `navigation: keys`)
-- Anything else is read by the agent as guidance
+Every setting with its default and what it does: [docs/config/config.yaml](docs/config/config.yaml). Examples of instructions: [docs/config/instructions.md](docs/config/instructions.md)
 
 # 🧑‍💻 Contributing
 Bug reports, feature requests and questions are welcome as [issues](https://github.com/kyu08/seatmate/issues). Pull requests from outside contributors are not accepted. See [CONTRIBUTING.md](CONTRIBUTING.md) for why, and for what to include in a bug report.

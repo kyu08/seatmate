@@ -135,7 +135,7 @@ def record():
         NV_KEY_DELAY="0.12",
         NV_TYPE_DELAY="0.12",
         XDG_CACHE_HOME=tmp,
-        SEATMATE_CONFIG=f"{tmp}/none.md",
+        SEATMATE_CONFIG_DIR=f"{tmp}/config",
     )
     for _ in range(50):
         if subprocess.run([NV, "connect"], env=env, capture_output=True).returncode == 0:

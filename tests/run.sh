@@ -19,7 +19,7 @@ INIT="$ROOT/tests/init/$PICKER.lua"
 WORK=$(mktemp -d)
 SERVER="seatmate-test-$$"
 export XDG_CACHE_HOME="$WORK/cache"
-export SEATMATE_CONFIG="$WORK/instructions.md"
+export SEATMATE_CONFIG_DIR="$WORK/config"
 export NV_KEY_DELAY=0.02 NV_TYPE_DELAY=0.02
 
 tm() { tmux -L "$SERVER" -f /dev/null "$@"; }
@@ -73,7 +73,7 @@ export TMUX_PANE="$AGENT"
 # Running the tests from a herdr pane would otherwise pick the herdr backend
 export NV_MUX=tmux
 # Most steps check the picker and action-table path; step 12 checks the default (navigation: direct)
-export NV_NAVIGATION=keys
+export NV_NAVIGATION=human
 
 echo "# picker=$PICKER nvim=$(nvim --version | head -1)"
 
@@ -224,11 +224,30 @@ fi
 step "9. action cache and user instructions"
 out=$("$NV" actions)
 check "actions is missing before saving" "$out" "MISSING"
-check "actions reports a missing instructions file" "$out" "instructions: none ($SEATMATE_CONFIG)"
+check "actions creates a missing config.yaml" "$out" "created: $SEATMATE_CONFIG_DIR/config.yaml"
+check "actions creates a missing instructions.md" "$out" "created: $SEATMATE_CONFIG_DIR/instructions.md"
+check "config.yaml links to the defaults" "$(cat "$SEATMATE_CONFIG_DIR/config.yaml")" "docs/config/config.yaml"
+check "instructions.md links to the examples" "$(cat "$SEATMATE_CONFIG_DIR/instructions.md")" "docs/config/instructions.md"
+# docs/config/config.yaml lists the defaults; it must say the same as seatmate-nv
+mkdir -p "$WORK/defaults" && cp "$ROOT/docs/config/config.yaml" "$ROOT/docs/config/instructions.md" "$WORK/defaults/"
+out=$(SEATMATE_CONFIG_DIR="$WORK/defaults" NV_NAVIGATION='' NV_KEY_DELAY='' NV_TYPE_DELAY='' "$NV" actions)
+check "docs/config/config.yaml matches the defaults" "$out" "navigation: direct, typing_speed: fast (key_delay 0.04, type_delay 0.015)"
+check "defaults without the file" "$(SEATMATE_CONFIG_DIR="$WORK/empty" NV_NAVIGATION='' NV_KEY_DELAY='' NV_TYPE_DELAY='' "$NV" actions)" "navigation: direct, typing_speed: fast (key_delay 0.04, type_delay 0.015)"
+out=$("$NV" actions)
+if [[ "$out" == *"created:"* ]]; then fail "actions creates the file only once" "$out"; else pass "actions creates the file only once"; fi
 "$NV" actions-save 'find_file: <leader>ff' >/dev/null
 check "actions returns the saved table" "$("$NV" actions)" "find_file: <leader>ff"
-printf 'key_delay: 0.02\nAlways show tests too.\n' >"$SEATMATE_CONFIG"
+printf 'Always show tests too.\n' >"$SEATMATE_CONFIG_DIR/instructions.md"
 check "actions appends user instructions" "$("$NV" actions)" "Always show tests too."
+# config.yaml: top-level settings, a map one level down, quotes and comments; instructions.md is never parsed
+printf '# comment\ntyping_speed: slow   # slower\nkey_delay: "0.02"\nkeymaps:\n  find_file: <leader>fy\n' >"$SEATMATE_CONFIG_DIR/config.yaml"
+printf 'navigation: human\n' >>"$SEATMATE_CONFIG_DIR/instructions.md"
+out=$(NV_NAVIGATION='' NV_KEY_DELAY='' NV_TYPE_DELAY='' "$NV" actions)
+check "config.yaml sets typing_speed" "$out" "typing_speed: slow"
+check "key_delay in config.yaml wins over typing_speed" "$out" "key_delay 0.02, type_delay 0.12"
+check "a kv line in instructions.md is not a setting" "$out" "navigation: direct"
+check "actions prints config.yaml" "$out" "find_file: <leader>fy"
+printf 'key_delay: 0.02\n' >"$SEATMATE_CONFIG_DIR/config.yaml"
 
 # 10. picker detection
 step "10. picker detection"
