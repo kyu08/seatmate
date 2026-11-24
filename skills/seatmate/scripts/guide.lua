@@ -72,11 +72,25 @@ local function map_state()
 	return _G.seatmate_map
 end
 
--- seatmate's own floats (the route map and the overview). They are part of the tour, not something the user
--- opened, so float/picker detection and `reset` leave them alone.
+-- seatmate's own floats (the route map, the overview and the "preparing" notice). They are part of the tour, not
+-- something the user opened, so float/picker detection and `reset` leave them alone.
 local function is_map_win(win)
-	local st, ov = _G.seatmate_map, _G.seatmate_overview
-	return (st ~= nil and st.win == win) or (ov ~= nil and ov.win == win)
+	local st, ov, pr = _G.seatmate_map, _G.seatmate_overview, _G.seatmate_preparing
+	return (st ~= nil and st.win == win) or (ov ~= nil and ov.win == win) or (pr ~= nil and pr.win == win)
+end
+
+-- "Preparing" notice: a one-line float in the bottom-right corner of the code window, shown by `setup` / `connect`
+-- right away, so the screen does not look stuck while the agent reads code and plans the route. It goes away when
+-- the tour shows something (route map, overview, annotate), on `clear` / `reset`, or after PREPARING_TIMEOUT_MS in
+-- case the agent never gets that far.
+local PREPARING_TIMEOUT_MS = 120000
+
+local function preparing_clear()
+	local pr = _G.seatmate_preparing
+	if pr and pr.win and vim.api.nvim_win_is_valid(pr.win) then
+		vim.api.nvim_win_close(pr.win, true)
+	end
+	_G.seatmate_preparing = nil
 end
 
 local function open_picker()
@@ -167,6 +181,27 @@ local function visible_range(win)
 	end)
 end
 
+-- Current directory of the code window (window-local or tab-local directories included)
+local function win_cwd(win)
+	return vim.api.nvim_win_call(win, function()
+		return vim.fn.getcwd()
+	end)
+end
+
+function M.cwd()
+	return win_cwd(code_win())
+end
+
+-- Changes nvim's working directory to `path` so relative paths in the tour (file names in callouts, `open`
+-- queries, `file` in the state) mean the same files as in the agent's repository. Uses `:cd`, which also replaces
+-- a window- or tab-local directory for the code window.
+function M.cd(path)
+	vim.api.nvim_win_call(code_win(), function()
+		vim.cmd.cd(vim.fn.fnameescape(path))
+	end)
+	return M.cwd()
+end
+
 function M.state()
 	local win = code_win()
 	local buf = vim.api.nvim_win_get_buf(win)
@@ -187,6 +222,7 @@ function M.state()
 	end
 	return vim.json.encode({
 		file = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":."),
+		cwd = win_cwd(win),
 		line = cursor[1],
 		col = cursor[2] + 1,
 		cword = cword(),
@@ -521,6 +557,8 @@ function M.anchor_summary()
 end
 
 function M.clear()
+	-- `annotate` starts with clear, so the first annotate also ends the "preparing" notice
+	preparing_clear()
 	_G.seatmate_anchors = nil
 	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
 		if vim.api.nvim_buf_is_loaded(buf) then
@@ -530,7 +568,49 @@ function M.clear()
 	return true
 end
 
+function M.preparing_show()
+	vim.api.nvim_set_hl(0, "SeatmatePreparing", { default = true, link = "DiagnosticInfo" })
+	preparing_clear()
+	local win = code_win()
+	local text = " seatmate: preparing the tour… "
+	local width = vim.fn.strdisplaywidth(text)
+	local buf = vim.api.nvim_create_buf(false, true)
+	vim.bo[buf].filetype = "seatmate-preparing"
+	vim.api.nvim_buf_set_lines(buf, 0, -1, false, { text })
+	vim.api.nvim_buf_add_highlight(buf, -1, "SeatmatePreparing", 0, 0, -1)
+	local pr = { buf = buf }
+	pr.win = vim.api.nvim_open_win(buf, false, {
+		relative = "win",
+		win = win,
+		anchor = "SE",
+		row = vim.api.nvim_win_get_height(win),
+		col = vim.api.nvim_win_get_width(win),
+		width = width,
+		height = 1,
+		style = "minimal",
+		border = "rounded",
+		focusable = false,
+		zindex = 45,
+		noautocmd = true,
+	})
+	_G.seatmate_preparing = pr
+	-- Safety net: if the agent stops before showing anything, the notice must not stay forever
+	vim.defer_fn(function()
+		if _G.seatmate_preparing == pr then
+			preparing_clear()
+		end
+	end, PREPARING_TIMEOUT_MS)
+	return true
+end
+
+function M.preparing_clear()
+	preparing_clear()
+	return true
+end
+
 function M.close_floats()
+	-- `reset` also ends the "preparing" notice; the route map and the overview stay
+	preparing_clear()
 	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
 		if is_float(win) and not is_map_win(win) and vim.api.nvim_win_is_valid(win) then
 			pcall(vim.api.nvim_win_close, win, true)
@@ -790,7 +870,8 @@ local function map_render()
 	end
 
 	local limit = math.max(24, math.floor(ww * 0.4))
-	local lines, current_row = {}, 1
+	-- current_row stays nil for step 0 (route shown before the overview): nothing is marked yet
+	local lines, current_row = {}, nil
 	for i, item in ipairs(st.items) do
 		table.insert(lines, (i == st.current and "▶" or " ") .. i .. " " .. item)
 		if i == st.current then
@@ -813,7 +894,9 @@ local function map_render()
 	end
 	vim.api.nvim_buf_set_lines(st.buf, 0, -1, false, lines)
 	vim.api.nvim_buf_clear_namespace(st.buf, map_ns, 0, -1)
-	vim.api.nvim_buf_set_extmark(st.buf, map_ns, current_row - 1, 0, { line_hl_group = "SeatmateMapCurrent" })
+	if current_row then
+		vim.api.nvim_buf_set_extmark(st.buf, map_ns, current_row - 1, 0, { line_hl_group = "SeatmateMapCurrent" })
+	end
 
 	local bottom = st.corner == "bottom"
 	local cfg = {
@@ -844,8 +927,12 @@ end
 
 -- map_set(title, current, step1, step2, ..., "--", callee1, callee2, ...)
 function M.map_set(title, current, ...)
-	-- Step 1 starts here: the overview has done its job
-	M.overview_clear()
+	preparing_clear()
+	-- `map` with step 0 shows the route before the overview; any real step means step 1 has started and the
+	-- overview has done its job
+	if (tonumber(current) or 0) >= 1 then
+		M.overview_clear()
+	end
 	vim.api.nvim_set_hl(0, "SeatmateMapCurrent", { default = true, link = "DiagnosticInfo" })
 	local st = map_state()
 	st.title, st.current, st.items, st.calls = title, tonumber(current), {}, {}
@@ -998,6 +1085,7 @@ end
 -- automatically by the first `map` or `annotate` of step 1.
 function M.overview_set(title, ...)
 	vim.api.nvim_set_hl(0, "SeatmateOverviewTitle", { default = true, bold = true, link = "DiagnosticInfo" })
+	preparing_clear()
 	M.overview_clear()
 	local win = code_win()
 	local ww, wh = vim.api.nvim_win_get_width(win), vim.api.nvim_win_get_height(win)

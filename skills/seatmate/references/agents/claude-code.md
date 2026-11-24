@@ -20,8 +20,9 @@ Installed by linking the skill directory: link `bin/seatmate-nv` into a director
 - Do not use the plugin's install path in an exception: it lives under a versioned cache directory and changes on every update
 - Exceptions match a bare command only. `seatmate-nv ... | head`, `seatmate-nv ... && seatmate-nv ...` or `VAR=x seatmate-nv ...` run inside the sandbox and fail to connect
 - Without the sandbox, nothing is needed
+- When the exception is missing, `seatmate-nv setup` exits with code 3 and prints the settings file and the exact entry to add. Show that to the user and stop; do not retry with the sandbox disabled (auto mode refuses it anyway, and it would bypass the user's setting)
 
 ## Tools and modes
-- Plan mode: run the subcommands that do not touch the screen (`connect`, `state`, `actions`, `keymaps`, `actions-save`) while planning, so the plan starts from the real file and position with the action table ready. Write the route in the plan. Sending keys, `go`, `jump`, `open`, `annotate` and `map` wait until the plan is approved
+- Plan mode: run the subcommands that do not touch the screen (`setup --quiet`, `state`, `actions`, `keymaps`, `actions-save`) while planning, so the plan starts from the real file and position with the action table ready. Write the route in the plan. Sending keys, `go`, `jump`, `open`, `annotate`, `map`, `overview` and `setup` without `--quiet` (it shows the "preparing" notice) wait until the plan is approved
 - Reading files and searching: use Read and Grep to plan the route before touching nvim
 - Output from `seatmate-nv keymaps --all` can exceed the tool output limit; Claude Code then saves it to a file and shows a preview. Read that file in parts

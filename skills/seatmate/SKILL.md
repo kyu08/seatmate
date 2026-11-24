@@ -7,7 +7,7 @@ description: Walk the user through code in the nvim running in a neighbouring te
 Drive the nvim in the pane next to yours to show the user around the code, like a colleague borrowing their keyboard: "Look here. Now `gd` into this…". The user watches the nvim pane, so being able to follow what changed on screen matters more than getting there efficiently.
 
 ## Tools
-Everything goes through `seatmate-nv`. Call it by name first (`seatmate-nv connect`): it is on PATH when installed as a Claude Code plugin or linked there by the user, and sandbox exceptions are usually written for the bare name. Only if the shell reports `command not found`, call `scripts/seatmate-nv` in this skill's directory by its full path, and keep using that exact form: an exception written as `~/...` does not match the same path spelled out as `/Users/...`.
+Everything goes through `seatmate-nv`. Call it by name first (`seatmate-nv setup`): it is on PATH when installed as a Claude Code plugin or linked there by the user, and sandbox exceptions are usually written for the bare name. Only if the shell reports `command not found`, call `scripts/seatmate-nv` in this skill's directory by its full path, and keep using that exact form: an exception written as `~/...` does not match the same path spelled out as `/Users/...`.
 
 `seatmate-nv` talks to the multiplexer and nvim over unix sockets, which agent sandboxes usually block. How to let it out depends on the agent: see `references/agents/<agent>.md`. Call `seatmate-nv` on its own: no pipes, redirects, `&&` or `;`. Sandbox exceptions usually match a bare command only, so anything else runs inside the sandbox and fails to connect.
 
@@ -21,6 +21,7 @@ seatmate-nv type 'Run('                # good
 
 Run `seatmate-nv help` for the full list. The ones used most:
 
+- `seatmate-nv setup`: the first call of every tour, run in the same turn as your first code reads: connect, move nvim to this repository if it is elsewhere, print the action table and the state, and show "preparing the tour…" in nvim (see "Setup"). Exit 3 means the agent's sandbox blocks it: stop and show the user the printed fix
 - `seatmate-nv go '<keys>'`: send keys that jump (`gd`, `gr`, `<C-o>`, `<CR>` in a picker). Waits until the cursor stops moving or a picker opens, then `zz`, and prints the state
 - `seatmate-nv jump '<pattern>' ['<word>']`: `/pattern<CR>`, then `w` until the word under the cursor is `<word>`, then `zz`. Put `\zs` before the target to land on it directly: `seatmate-nv jump 'Usecase\.\zsRun(' 'Run'`
 - `seatmate-nv annotate '<from>-<to>:<note>'...`: clears the previous step's annotations, marks each range with its own bracket in the sign column, draws each note as a numbered callout box under the last line of its range, scrolls the view so it is all visible (the cursor stays where it is, so a following `go` still jumps from the same word), prints the state
@@ -36,21 +37,21 @@ Run `seatmate-nv help` for the full list. The ones used most:
 `go`, `jump`, `open` and `annotate` each replace 3–6 separate calls. Prefer them: every call is a pause the user sits through.
 
 ## Setup
-Talk to the user early. Building the action table for the first time takes several calls, so post the route before it, not after.
+The user is watching nvim and sees nothing until something appears there, so get something on screen fast: start `setup` and the code exploration together, and show the route map before working out the overview.
 
-1. `seatmate-nv connect`
-   - Exit 2 means several panes run nvim. Pane numbers are on screen for 5 seconds; ask the user which one, then `seatmate-nv connect '<pane id>'`
+1. In your first turn, run `seatmate-nv setup` and start exploring the code in the same turn (parallel tool calls: `git ls-files`, searches, reading the files you already know you need). The two do not depend on each other: explore the repository this agent was started in, not anything you see in nvim. `setup` connects, moves nvim to that repository's root if nvim was opened elsewhere (it prints `nvim cwd: changed from … to …`; relative paths then mean the same files on both sides), prints the action table and the `state` (`cwd` is nvim's directory), and shows "seatmate: preparing the tour…" in nvim until the route map, the overview or the first `annotate` appears
+   - Exit 3: the agent's sandbox blocks seatmate-nv. Stop right there, drop whatever the exploration found, and show the user the message it printed (it names the settings file and the exact `excludedCommands` entry to add). Do not retry outside the sandbox or work around it
+   - Exit 2: several panes run nvim. Pane numbers are on screen for 5 seconds; ask the user which one, then `seatmate-nv setup '<pane id>'`
    - No nvim found: ask the user to open nvim in a pane next to this agent, then stop
-2. `seatmate-nv state`. If `modified` is true, the user has unsaved edits in that buffer: ask before navigating away
-3. Plan the route with your own tools (reading files, search, LSP, `git diff`) before touching nvim. Exploring in nvim makes the screen wander and the user loses track
-4. Post the route as a numbered list, e.g. "1. handler → 2. usecase → 3. domain service → 4. repository → 5. DB implementation"
-5. `seatmate-nv actions`. It prints this user's action table (which key does what), cached per keymap set, and then the user's instructions file, or `instructions: none (<path>)` when there is none
-   - `MISSING`: first tell the user in one line, e.g. "Reading your keymaps once so I can use your own keys; this is cached afterwards". Then run `seatmate-nv keymaps`, build the table described in "Action table" below, and save it with `seatmate-nv actions-save '<table>'`. This only happens again when the user's keymaps change
-   - User instructions: see "User instructions" below
-6. Step 0: show the overview in nvim with `seatmate-nv overview` (see "Overview"), and in chat write only `Overview — say "next" to start step 1.` Wait for the user
-7. When the user says "next", start step 1: show the route in nvim with `seatmate-nv map` (see "Route map"; this also closes the overview) and continue with "One step"
+   - `state`: if `modified` is true, the user has unsaved edits in that buffer: ask before navigating away
+   - Action table: `MISSING` means it has to be built (see step 4). The instructions line follows it (see "User instructions")
+2. Finish planning the route with your own tools (reading files, search, LSP, `git diff`) before touching nvim. Read every remaining file on the route in the same turn (several file reads at once), not one file per turn: each turn is a pause with nothing new on screen. Exploring in nvim makes the screen wander and the user loses track
+3. Post the route as a numbered list, e.g. "1. handler → 2. usecase → 3. domain service → 4. repository → 5. DB implementation", and right away show it in nvim with step 0 (nothing marked yet): `seatmate-nv map '<title>' 0 '<step 1>' '<step 2>'...`. This is the first thing the user sees of the tour, so do it before composing the overview
+4. Only if the action table was `MISSING`: tell the user in one line, e.g. "Reading your keymaps once so I can use your own keys; this is cached afterwards". Then run `seatmate-nv keymaps`, build the table described in "Action table" below, and save it with `seatmate-nv actions-save '<table>'`. This only happens again when the user's keymaps change
+5. Step 0: show the overview in nvim with `seatmate-nv overview` (see "Overview"), and in chat write only `Overview — say "next" to start step 1.` Wait for the user
+6. When the user says "next", start step 1: `seatmate-nv map` with step 1 (see "Route map"; a map with step 1 or later also closes the overview) and continue with "One step"
 
-In a planning or read-only mode (e.g. Claude Code's plan mode), do steps 1–5 and put the route in the plan. These subcommands do not move or draw anything on the user's screen, so they are fine before approval: `connect`, `state`, `actions`, `keymaps`, and `actions-save` (it only writes the cache file). Everything that sends keys or draws in nvim waits for approval: `keys`, `type`, `go`, `jump`, `open`, `annotate`, `map`, `overview`, `reset`, `clear`. Start with step 6 after approval.
+In a planning or read-only mode (e.g. Claude Code's plan mode), use `seatmate-nv setup --quiet` (the same, without the "preparing" notice and without changing nvim's directory; it only reports a mismatch), do steps 2 and 4, and put the route in the plan. These subcommands do not move or draw anything on the user's screen, so they are fine before approval: `setup --quiet`, `connect --quiet`, `state`, `actions`, `keymaps`, and `actions-save` (it only writes the cache file). Everything that sends keys or draws in nvim waits for approval: `keys`, `type`, `go`, `jump`, `open`, `annotate`, `map`, `overview`, `reset`, `clear`, and `setup` / `connect` without `--quiet`. After approval, run `seatmate-nv setup` once more (to show the notice and align nvim's directory), then the step-0 `map` of step 3.
 
 ## Overview
 Step 0, before any code. A tour of several steps only sinks in when the reader knows the whole thing first: what it is for, which pieces take part, and how they relate. Without it each step is a detail with nothing to hang it on.

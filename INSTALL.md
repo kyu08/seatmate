@@ -58,4 +58,4 @@ These agents have not been tested yet, and each sandbox needs its own exception 
 ## Check the setup
 1. Open Neovim in a tmux pane next to your agent
 2. Ask the agent: "Show me this file in nvim"
-3. The agent runs `seatmate-nv connect`. If it reports `Operation not permitted`, the sandbox exception does not match the way the command was called
+3. The agent runs `seatmate-nv setup`. If it exits with code 3 ("blocked by the agent's sandbox"), the sandbox exception is missing or does not match the way the command was called; the message shows the exact entry to add

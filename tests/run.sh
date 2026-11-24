@@ -321,6 +321,67 @@ check "annotate closes the overview" "$(count_overview_wins)" "0"
 "$NV" overview clear
 check "overview clear closes it" "$(count_overview_wins)" "0"
 check "state reports no overview" "$("$NV" state)" '"overview":false'
+"$NV" map 'Calculator' 0 'Add' 'Sub'
+"$NV" overview 'Calculator' 'line'
+check "a step-0 map keeps the overview shown after it" "$(count_overview_wins)" "1"
+"$NV" map 'Calculator' 1 'Add' 'Sub'
+check "a step-1 map closes the overview" "$(count_overview_wins)" "0"
+"$NV" map clear
+
+# 10d. setup: one call for connect + actions + state, with a "preparing" notice until the tour shows something
+step "10d. setup and the preparing notice"
+count_preparing_wins() {
+	"$NV" expr "luaeval('#vim.tbl_filter(function(w) return vim.bo[vim.api.nvim_win_get_buf(w)].filetype == \"seatmate-preparing\" end, vim.api.nvim_list_wins())')"
+}
+out=$("$NV" setup 2>&1)
+check "setup connects" "$out" "connected: pane=$NVIM_PANE"
+check "setup prints the action table section" "$out" "# actions"
+check "setup prints the instructions status" "$out" "instructions"
+check "setup prints the state" "$out" '"mode":"n"'
+check "setup shows the preparing notice" "$(count_preparing_wins)" "1"
+check "the preparing notice is not counted as a float" "$("$NV" state)" '"float":false'
+"$NV" map 'Calculator' 0 'Add' 'Sub'
+check "the route map ends the preparing notice" "$(count_preparing_wins)" "0"
+"$NV" map clear
+"$NV" setup >/dev/null 2>&1
+"$NV" overview 'Calculator' 'line'
+check "the overview ends the preparing notice" "$(count_preparing_wins)" "0"
+"$NV" overview clear
+"$NV" setup >/dev/null 2>&1
+"$NV" annotate '11:start' >/dev/null
+check "annotate ends the preparing notice" "$(count_preparing_wins)" "0"
+"$NV" clear
+"$NV" setup >/dev/null 2>&1
+"$NV" reset
+check "reset ends the preparing notice" "$(count_preparing_wins)" "0"
+"$NV" setup --quiet >/dev/null 2>&1
+check "setup --quiet shows no notice" "$(count_preparing_wins)" "0"
+
+# setup moves nvim to the agent's repository when nvim was opened elsewhere (--quiet only reports it)
+"$NV" expr "execute('cd $WORK')" >/dev/null
+out=$("$NV" setup --quiet 2>&1)
+check "setup --quiet reports a different nvim cwd" "$out" "differs from the agent's repository"
+check "setup --quiet leaves nvim's cwd alone" "$("$NV" state)" "$(basename "$WORK")\""
+out=$("$NV" setup 2>&1)
+check "setup moves nvim to the agent's repository" "$out" "nvim cwd: changed from"
+check "state reports the repository as nvim's cwd" "$("$NV" state)" "\"cwd\":"
+check "nvim's cwd is the repository root" "$("$NV" state)" "$(basename "$ROOT")\""
+"$NV" reset
+
+# 10e. a sandbox that blocks the tmux socket gets a dedicated exit code and the exact fix, not "no nvim found"
+step "10e. sandbox block"
+FAKE_BIN="$WORK/fake-bin"
+mkdir -p "$FAKE_BIN"
+printf '#!/bin/sh\necho "error connecting to /private/tmp/tmux-501/default (Operation not permitted)" >&2\nexit 1\n' >"$FAKE_BIN/tmux"
+chmod +x "$FAKE_BIN/tmux"
+set +e
+out=$(PATH="$FAKE_BIN:$PATH" CLAUDE_CONFIG_DIR="$WORK/claude" "$NV" setup 2>&1)
+code=$?
+set -e
+check "a blocked tmux socket exits 3" "$code" "3"
+check "the sandbox message names the settings file" "$out" "$WORK/claude/settings.json"
+check "the sandbox message gives the exception to add" "$out" '"excludedCommands": ['
+check "the sandbox message says not to retry outside" "$out" "Do not retry outside the sandbox"
 
 # 11. several nvim panes: connect asks which one
 step "11. several nvim panes: connect asks which one"
