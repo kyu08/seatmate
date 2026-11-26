@@ -22,6 +22,7 @@ An agent skill that drives your editor and walks you through code, like a seatma
 - Explains next to the code. Each step's explanation appears in callouts right under the lines it talks about, so you read the code and the explanation together instead of switching to the chat
 - Shows where you are. A small route map in the corner lists the steps, marks the current one and what it calls; the lines under discussion get a bracket in the sign column
 - Goes one step at a time and waits for you, so you can ask questions along the way. Good for reading unfamiliar code and for reviewing a change, whether a colleague's PR or what your agent just wrote
+- Prepares the steps while you read. In Claude Code, subagents write every step's callouts in the background while you read the overview, so saying "next" brings up the next step without waiting for the agent to read and explain the code
 
 # 🤝 Works with
 seatmate is an Agent Skill (`SKILL.md`), so it is meant for any coding agent that supports skills, and for any editor. The editor and terminal multiplexer parts live in their own files so more can be added.
