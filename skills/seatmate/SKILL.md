@@ -72,8 +72,10 @@ The subagents have not seen your exploration, so they need the context of the to
    1. The whole route (the numbered list you posted), and for each step the place (file path, function or lines), its one point, and how it relates to the steps before and after (who calls it, what it hands on), so the first callout can say where it sits in the tour
    2. For a review: which side of the change each step is (definition / usage / test) and what changed (`git diff` range or PR number)
    3. The language of the notes, and the user's `instructions.md` if it says anything about notes or step size
-   4. The path of this file: read the sections "One step" and "Callouts" and follow them for the notes
-   5. Read only: no `seatmate-nv`, no edits
+   4. The size of the code window: `height` (rows) and `width` (columns left for code and callouts) from the last printed `state`. The step must fit in it, so `annotate` does not have to be run again: the lines from the first to the last range, plus for each callout 2 border rows and its text wrapped to about `width` minus the code's indent minus 4 columns, must stay under `height`
+   5. The path of this file: read the sections "One step" and "Callouts" and follow them for the notes
+   6. Check every claim in the notes against the code while preparing, so showing the step needs no more searches
+   7. Read only: no `seatmate-nv`, no edits
 2. In each subagent's instructions: the path of that file and the step number, nothing else
 
 Ask each one to return, in this shape:
@@ -87,7 +89,7 @@ annotate:
 chat: Step <n>/<total>: `<symbol>` — <one-line gist>.
 ```
 
-When the user says "next", use the result of that step's subagent in "One step" instead of composing it. If it has not returned yet, say in one line that the step is still being prepared and continue when it arrives. If it failed, compose the step yourself.
+When the user says "next", use the result of that step's subagent in "One step" instead of composing it: send its `goto`, `map` and `annotate` in one message, in that order, and do not search the code again; only fix the numbers if `anchors` or `offscreen` say they are off. If it has not returned yet, say in one line that the step is still being prepared and continue when it arrives. If it failed, compose the step yourself.
 
 A prepared step goes stale when the route changes (a question leads to a different order or extra steps) or the file changes on disk: prepare the affected steps again the same way, or compose them yourself when the user gets there.
 
@@ -118,7 +120,7 @@ seatmate-nv overview 'Signup: request to database' \
 ```
 
 ## One step
-With a prepared step (see "Preparing the steps"), steps 3 and 4 below are done already: `annotate` with the prepared notes and check `anchors` as described in step 4.
+With a prepared step (see "Preparing the steps"), steps 3 and 4 below are done already: send the move (with `navigation: direct`), the `map` and the `annotate` with the prepared notes in one message, then check `anchors` as described in step 4. Each extra message is a few seconds the user waits.
 
 1. Move to the place (see "Moving")
 2. Update the route map: mark this step and list what it calls

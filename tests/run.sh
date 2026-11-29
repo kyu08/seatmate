@@ -104,6 +104,7 @@ step "2. state"
 st=$("$NV" state)
 check "state reports the file" "$st" 'sample.go"'
 check "state reports normal mode" "$st" '"mode":"n"'
+check "state reports the width left for code" "$st" '"width":'
 
 # 3. keys
 step "3. keys"

@@ -228,6 +228,8 @@ function M.state()
 		cword = cword(),
 		visible = visible_range(win),
 		height = vim.api.nvim_win_get_height(win),
+		-- Columns left for code and callouts (no number or sign column), so whoever writes callouts can size them
+		width = vim.api.nvim_win_get_width(win) - vim.fn.getwininfo(win)[1].textoff - 1,
 		modified = vim.bo[buf].modified,
 		mode = vim.api.nvim_get_mode().mode,
 		filetype = vim.bo[buf].filetype,
