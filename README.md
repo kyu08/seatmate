@@ -18,10 +18,11 @@ https://github.com/user-attachments/assets/568034a3-ba51-4a9a-9a8c-1e310b28e5d7
 
 # 🛠️ Features
 - Moves fast. By default it opens each place directly with `:edit`, without pickers. With `navigation: human` it moves the way you would instead: it reads your keymaps once (picker, go-to-definition, references, hover) and uses them, so you see the same screens you would see yourself
-- Starts with the big picture. Before the first step, an overview in the editor says what the flow or change is for, how its pieces relate (a small diagram) and what to watch for
+- Starts with the big picture, if you want it. With `overview: true` in `config.yaml`, an overview in the editor says what the flow or change is for, how its pieces relate (a small diagram) and what to watch for before the first step. Off by default, so the tour starts at step 1 sooner
 - Explains next to the code. Each step's explanation appears in callouts right under the lines it talks about, so you read the code and the explanation together instead of switching to the chat
 - Shows where you are. A small route map in the corner lists the steps, marks the current one and what it calls; the lines under discussion get a bracket in the sign column
 - Goes one step at a time and waits for you, so you can ask questions along the way. Good for reading unfamiliar code and for reviewing a change, whether a colleague's PR or what your agent just wrote
+- Prepares the steps while you read. In Claude Code, subagents write the callouts of the following steps in the background while you read the first one (or the overview), so saying "next" brings up the next step without waiting for the agent to read and explain the code
 
 # 🤝 Works with
 seatmate is an Agent Skill (`SKILL.md`), so it is meant for any coding agent that supports skills, and for any editor. The editor and terminal multiplexer parts live in their own files so more can be added.

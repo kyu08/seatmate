@@ -5,7 +5,7 @@
 # falls back to its default. Only plain values are read: one setting per line, `keymaps:` as the only map, optional
 # quotes and `#` comments.
 #
-# Environment variables win over this file: NV_NAVIGATION, NV_TYPING_SPEED, NV_KEY_DELAY, NV_TYPE_DELAY.
+# Environment variables win over this file: NV_NAVIGATION, NV_TYPING_SPEED, NV_KEY_DELAY, NV_TYPE_DELAY, NV_OVERVIEW.
 
 # How the agent moves to each place in the code.
 #   direct: opens it with `:edit +<line> <path>`, without pickers. The agent already knows the file and line of each
@@ -13,6 +13,12 @@
 #   human:  moves the way you would, with your own keymaps and picker (go to definition, references, find file), so
 #           you see how to get there. The first tour reads your keymaps once to find them.
 navigation: direct
+
+# Whether the tour starts with an overview: true | false.
+#   true:  before step 1, a float in the editor says what the flow or change is for, how its pieces relate (a small
+#          diagram) and what to watch for. Writing it adds several seconds before the first step.
+#   false: the tour starts at step 1, right after the route map.
+overview: false
 
 # How fast keys are typed: fast | normal | slow.
 #   typing_speed   key_delay   type_delay

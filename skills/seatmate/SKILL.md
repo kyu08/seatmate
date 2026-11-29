@@ -1,5 +1,6 @@
 ---
 name: seatmate
+effort: medium
 description: Walk the user through code in the nvim running in a neighbouring terminal-multiplexer pane, one step at a time, the way a colleague would drive the user's own machine to show them around. Opens each place directly by default, or moves with the user's own keys (their picker, LSP jumps, lspsaga, diff views), and annotates the lines being discussed with callouts that explain them next to the code. Use this whenever the user wants to understand existing code or review a change (a colleague's PR, or code their coding agent just wrote) by looking at it in nvim, e.g. "show me in nvim", "walk me through how CreateUser reaches the DB", "guide me through this diff", "let's read this together", "review this branch with me in the editor", 「nvimで見せて」「処理の流れを追いながら説明して」「この差分をnvimでレビューしながら説明して」. Also use it when nvim is open next to the agent's pane and the user asks to "show" or "walk through" code, even without naming nvim.
 ---
 
@@ -31,31 +32,69 @@ Run `seatmate-nv help` for the full list. The ones used most:
 - `seatmate-nv state`: file, line, word under cursor, visible lines, mode, open picker, LSP clients, and `floats` (text of notification and other non-picker floats)
 - `seatmate-nv screen`: what the pane shows (picker candidates, hover contents, error messages)
 - `seatmate-nv wait '<cond>'`: `picker`, `no-picker`, `float`, `lsp`, `file:<substr>`, `line:<n>`, `cword:<word>`
-- `seatmate-nv overview '<title>' '<line>'...`: step 0, a centred float with the whole picture before step 1 (see "Overview")
+- `seatmate-nv overview '<title>' '<line>'...`: step 0 with `overview: true`, a centred float with the whole picture before step 1 (see "Overview")
 - `seatmate-nv map '<title>' <step> '<step 1>' '<step 2>'... -- '<callee>'...`: show or update the route map (see "Route map")
 - `seatmate-nv reset`: close floats and pickers (not the route map), back to normal mode. `seatmate-nv clear`: remove annotations
 
 `goto`, `go`, `jump`, `open` and `annotate` each replace 3–6 separate calls. Prefer them: every call is a pause the user sits through.
 
 ## Setup
-The user is watching nvim and sees nothing until something appears there, so get something on screen fast: start `setup` and the code exploration together, and show the route map before working out the overview.
+The user is watching nvim and sees nothing until something appears there, so get something on screen fast: start `setup` and the code exploration together, and show the route map before working out the overview or step 1.
 
-1. In your first turn, run `seatmate-nv setup` and start exploring the code in the same turn (parallel tool calls: `git ls-files`, searches, reading the files you already know you need). The two do not depend on each other: explore the repository this agent was started in, not anything you see in nvim. `setup` connects, moves nvim to that repository's root if nvim was opened elsewhere (it prints `nvim cwd: changed from … to …`; relative paths then mean the same files on both sides), prints the action table and the `state` (`cwd` is nvim's directory), and shows "seatmate: preparing the tour…" in nvim until the route map, the overview or the first `annotate` appears
+Almost all of that wait is round trips, not tools: a search or file read takes well under a second, while each message you send after reading tool results takes several seconds. Count messages, not tool calls, and put everything you can already predict into each one.
+
+1. In your first turn, run `seatmate-nv setup` once (not `setup --quiet` first: that is only for planning modes, see below) and start exploring the code in the same turn (parallel tool calls: `git ls-files`, searches, reading the files you already know you need). The two do not depend on each other: explore the repository this agent was started in, not anything you see in nvim. `setup` connects, moves nvim to that repository's root if nvim was opened elsewhere (it prints `nvim cwd: changed from … to …`; relative paths then mean the same files on both sides), prints the action table and the `state` (`cwd` is nvim's directory), and shows "seatmate: preparing the tour…" in nvim until the route map, the overview or the first `annotate` appears
    - Exit 3: the agent's sandbox blocks seatmate-nv. Stop right there, drop whatever the exploration found, and show the user the message it printed (it names the settings file and the exact `excludedCommands` entry to add). Do not retry outside the sandbox or work around it
    - Exit 2: several panes run nvim. Pane numbers are on screen for 5 seconds; ask the user which one, then `seatmate-nv setup '<pane id>'`
    - No nvim found: ask the user to open nvim in a pane next to this agent, then stop
    - `state`: if `modified` is true, the user has unsaved edits in that buffer: ask before navigating away
    - The first line of the actions part names the `navigation` mode (see "Moving") and the typing speed. With `navigation: direct` there is no action table. With `navigation: human`, `MISSING` means it has to be built (see step 4). The user's `config.yaml` and `instructions.md` follow it (see "User instructions")
-2. Finish planning the route with your own tools (reading files, search, LSP, `git diff`) before touching nvim. Read every remaining file on the route in the same turn (several file reads at once), not one file per turn: each turn is a pause with nothing new on screen. Exploring in nvim makes the screen wander and the user loses track
-3. Post the route as a numbered list, e.g. "1. handler → 2. usecase → 3. domain service → 4. repository → 5. DB implementation", and right away show it in nvim with step 0 (nothing marked yet): `seatmate-nv map '<title>' 0 '<step 1>' '<step 2>'...`. This is the first thing the user sees of the tour, so do it before composing the overview
+2. Finish planning the route with your own tools (reading files, search, LSP, `git diff`) before touching nvim. Exploring in nvim makes the screen wander and the user loses track. Aim for about three messages of exploration:
+   - Read whole files, not a function at a time: when a search names a file, read all of it, so the next hop is usually already in what you read
+   - Send every search and read you can predict in one message: the candidate files of the whole route, the callers and callees you will need, not one hop per message
+   - Search for several names in one command (`grep -rn 'Foo\|Bar\|Baz'`) instead of one command per name
+3. Post the route as a numbered list, e.g. "1. handler → 2. usecase → 3. domain service → 4. repository → 5. DB implementation", and right away show it in nvim with step 0 (nothing marked yet): `seatmate-nv map '<title>' 0 '<step 1>' '<step 2>'...`. This is the first thing the user sees of the tour. Send it in the same message as step 5's calls (the overview, or step 1's `goto`, `map` and `annotate`), in that order, rather than a message of its own
 4. Only with `navigation: human` and an action table that was `MISSING`: tell the user in one line, e.g. "Reading your keymaps once so I can use your own keys; this is cached afterwards". Then run `seatmate-nv keymaps`, build the table described in "Action table" below, and save it with `seatmate-nv actions-save '<table>'`. This only happens again when the user's keymaps change
-5. Step 0: show the overview in nvim with `seatmate-nv overview` (see "Overview"), and in chat write only `Overview — say "next" to start step 1.` Wait for the user
-6. When the user says "next", start step 1: `seatmate-nv map` with step 1 (see "Route map"; a map with step 1 or later also closes the overview) and continue with "One step"
+5. The first line of the actions part says `overview: true` or `overview: false` (the user's `config.yaml`; false by default)
+   - `overview: false`: go straight to step 1 in the same turn: compose it yourself and show it as described in "One step". Once it is on screen, start preparing steps 2 and later (see "Preparing the steps"), then write step 1's chat line and wait for the user
+   - `overview: true`: step 0. Show the overview in nvim with `seatmate-nv overview` (see "Overview"). Once it is on screen, start preparing every step (see "Preparing the steps"), then in chat write only `Overview — say "next" to start step 1.` Wait for the user. When the user says "next", start step 1: `seatmate-nv map` with step 1 (see "Route map"; a map with step 1 or later also closes the overview) and continue with "One step"
 
-In a planning or read-only mode (e.g. Claude Code's plan mode), use `seatmate-nv setup --quiet` (the same, without the "preparing" notice and without changing nvim's directory; it only reports a mismatch), do steps 2 and 4, and put the route in the plan. These subcommands do not move or draw anything on the user's screen, so they are fine before approval: `setup --quiet`, `connect --quiet`, `state`, `actions`, `keymaps`, and `actions-save` (it only writes the cache file). Everything that sends keys or draws in nvim waits for approval: `keys`, `type`, `go`, `jump`, `open`, `annotate`, `map`, `overview`, `reset`, `clear`, and `setup` / `connect` without `--quiet`. After approval, run `seatmate-nv setup` once more (to show the notice and align nvim's directory), then the step-0 `map` of step 3.
+In a planning or read-only mode (e.g. Claude Code's plan mode), use `seatmate-nv setup --quiet` (the same, without the "preparing" notice and without changing nvim's directory; it only reports a mismatch), do steps 2 and 4, and put the route in the plan. These subcommands do not move or draw anything on the user's screen, so they are fine before approval: `setup --quiet`, `connect --quiet`, `state`, `actions`, `keymaps`, and `actions-save` (it only writes the cache file). Everything that sends keys or draws in nvim waits for approval: `keys`, `type`, `go`, `jump`, `open`, `annotate`, `map`, `overview`, `reset`, `clear`, and `setup` / `connect` without `--quiet`. After approval, run `seatmate-nv setup` once more (to show the notice and align nvim's directory), then the step-0 `map` of step 3 and step 5.
+
+## Preparing the steps
+Composing a step (reading its file with line numbers, choosing the ranges, writing the callouts) takes most of the time between the user's "next" and the step appearing. None of it touches nvim, so it can be done while the user reads the steps before it.
+
+When the agent can run subagents in the background (see `references/agents/<agent>.md`), start one per step, all at once, and end the turn without waiting for them. Start them only once the first thing the user reads is on screen: the overview with `overview: true` (then prepare every step), step 1 with `overview: false` (then prepare steps 2 and later). Writing their instructions takes several seconds per step, and the user would sit through it with nothing new on screen. Each one returns what `seatmate-nv` needs to show its step; you run `seatmate-nv` yourself, since only you know what is on screen. Without background subagents, compose each step when the user says "next", as described in "One step".
+
+The subagents have not seen your exploration, so they need the context of the tour. It is the same for every step, so write it once to a file in a temporary directory (the agent's scratchpad if it has one), and keep each subagent's instructions to what differs:
+
+1. In the file, shared by all steps:
+   1. The whole route (the numbered list you posted), and for each step the place (file path, function or lines), its one point, and how it relates to the steps before and after (who calls it, what it hands on), so the first callout can say where it sits in the tour
+   2. For a review: which side of the change each step is (definition / usage / test) and what changed (`git diff` range or PR number)
+   3. The language of the notes, and the user's `instructions.md` if it says anything about notes or step size
+   4. The size of the code window: `height` (rows) and `width` (columns left for code and callouts) from the last printed `state`. The step must fit in it, so `annotate` does not have to be run again: the lines from the first to the last range, plus for each callout 2 border rows and its text wrapped to about `width` minus the code's indent minus 4 columns, must stay under `height`
+   5. The path of this file: read the sections "One step" and "Callouts" and follow them for the notes
+   6. Check every claim in the notes against the code while preparing, so showing the step needs no more searches
+   7. Read only: no `seatmate-nv`, no edits
+2. In each subagent's instructions: the path of that file and the step number, nothing else
+
+Ask each one to return, in this shape:
+
+```text
+goto: <path> <line>
+callees: <entry>, <entry>     (for the `--` part of `map`)
+annotate:
+'<from>-<to>:<note>'
+'<line>:<note>'
+chat: Step <n>/<total>: `<symbol>` — <one-line gist>.
+```
+
+When the user says "next", use the result of that step's subagent in "One step" instead of composing it: send its `goto`, `map` and `annotate` in one message, in that order, and do not search the code again; only fix the numbers if `anchors` or `offscreen` say they are off. If it has not returned yet, say in one line that the step is still being prepared and continue when it arrives. If it failed, compose the step yourself.
+
+A prepared step goes stale when the route changes (a question leads to a different order or extra steps) or the file changes on disk: prepare the affected steps again the same way, or compose them yourself when the user gets there.
 
 ## Overview
-Step 0, before any code. A tour of several steps only sinks in when the reader knows the whole thing first: what it is for, which pieces take part, and how they relate. Without it each step is a detail with nothing to hang it on.
+Only with `overview: true`. Step 0, before any code. A tour of several steps only sinks in when the reader knows the whole thing first: what it is for, which pieces take part, and how they relate. Without it each step is a detail with nothing to hang it on.
 
 `seatmate-nv overview '<title>' '<line>'...` opens a centred float (one argument per line; `''` for a blank line). Lines that fit are kept as they are, so a small diagram keeps its shape; longer lines are word-wrapped. It stays open until the first `map` or `annotate` of step 1 (or `seatmate-nv overview clear`).
 
@@ -81,6 +120,8 @@ seatmate-nv overview 'Signup: request to database' \
 ```
 
 ## One step
+With a prepared step (see "Preparing the steps"), steps 3 and 4 below are done already: send the move (with `navigation: direct`), the `map` and the `annotate` with the prepared notes in one message, then check `anchors` as described in step 4. Each extra message is a few seconds the user waits.
+
 1. Move to the place (see "Moving")
 2. Update the route map: mark this step and list what it calls
 3. Read the file that is open in nvim with line numbers (your own file-reading tool, or `nl -ba <file>`) and take every line number for the notes from that. Never take line numbers from diff hunk headers (`@@ -3,7 +3,7 @@`), from another version of the file, or from memory: they point at the wrong code
@@ -192,8 +233,9 @@ Users adjust this skill with two files in `~/.config/seatmate/` (`$XDG_CONFIG_HO
 - `config.yaml`: settings that `seatmate-nv` reads itself, so you do not apply them
   - `navigation: direct` (default) or `human` picks how to move (see "Moving")
   - `typing_speed: fast` (default), `normal` or `slow`; `key_delay` / `type_delay` in seconds override it
+  - `overview: false` (default) or `true` decides whether the tour starts with step 0 (see "Setup" step 5)
   - Entries under `keymaps:` (`find_file: <leader>ff`) replace those of the generated action table. The table is regenerated when keymaps change, so corrections only persist here
-  - Environment variables win over the file: `NV_NAVIGATION`, `NV_TYPING_SPEED`, `NV_KEY_DELAY`, `NV_TYPE_DELAY`
+  - Environment variables win over the file: `NV_NAVIGATION`, `NV_TYPING_SPEED`, `NV_KEY_DELAY`, `NV_TYPE_DELAY`, `NV_OVERVIEW`
 - `instructions.md`: free-form guidance in the user's own words (step size, what to always show, language of notes, ...). Follow it over this file and over the action table. It is the user's own preference
 
 When the user asks to change how tours behave from now on ("always show the tests too", "type slower"), offer to add it to `instructions.md` or `config.yaml` rather than only adjusting the current session.

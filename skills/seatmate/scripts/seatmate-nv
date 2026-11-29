@@ -77,6 +77,14 @@ slow) default_key_delay=0.3 default_type_delay=0.12 ;;
 normal) default_key_delay=0.15 default_type_delay=0.06 ;;
 *) default_key_delay=0.04 default_type_delay=0.015 ;;
 esac
+# overview: whether the tour opens with step 0 (the overview float) before step 1. Off by default: composing it delays
+# the first thing the user sees. The agent reads the value from `actions` / `setup`.
+OVERVIEW="${NV_OVERVIEW:-$(config_word overview)}"
+case "$OVERVIEW" in
+true) ;;
+*) OVERVIEW=false ;;
+esac
+
 KEY_DELAY="${NV_KEY_DELAY:-$(config_value key_delay)}"
 KEY_DELAY="${KEY_DELAY:-$default_key_delay}"
 TYPE_DELAY="${NV_TYPE_DELAY:-$(config_value type_delay)}"
@@ -709,7 +717,7 @@ keymaps_hash() {
 
 cmd_actions() {
 	local f
-	echo "navigation: $NAVIGATION, typing_speed: ${TYPING_SPEED:-fast} (key_delay $KEY_DELAY, type_delay $TYPE_DELAY)"
+	echo "navigation: $NAVIGATION, typing_speed: ${TYPING_SPEED:-fast} (key_delay $KEY_DELAY, type_delay $TYPE_DELAY), overview: $OVERVIEW"
 	if [ "$NAVIGATION" = direct ]; then
 		echo "action table: not used with navigation: direct (move with goto, jump and nvim's built-in keys)"
 	else
@@ -741,7 +749,8 @@ create_config_files() {
 #
 # navigation: direct     # direct | human
 # typing_speed: fast     # fast | normal | slow
-# keymaps:               # with navigation: human, replaces entries of the action table
+# overview: false        # true: start the tour with an overview of the whole flow
+# keymaps:              # with navigation: human, replaces entries of the action table
 #   find_file: <leader>ff
 EOF
 		echo "created: $CONFIG_YAML (commented-out settings; tell the user it is there)"
