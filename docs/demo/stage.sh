@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sets up the side-by-side README recording: a coding agent (Claude Code by default) on the left and the demo nvim
 # on the right, both in docs/demo/app. Start your screen recorder, paste the suggested prompt into the agent, and
-# say "next" at each step. The result replaces docs/images/demo.gif.
+# say "next" at each step. The result replaces static/demo.mp4 (see CONTRIBUTING.md).
 #
 # usage: docs/demo/stage.sh
 # env:   SEATMATE_STAGE_SESSION  tmux session name (default: seatmate-stage)

@@ -12,7 +12,7 @@ An agent skill that drives your editor and walks you through code, like a seatma
 [![Neovim >= 0.10](https://img.shields.io/badge/Neovim-%3E%3D0.10-57A143?style=flat&logo=neovim&logoColor=white)](https://neovim.io)
 [![tmux](https://img.shields.io/badge/tmux-1BB91F?style=flat&logo=tmux&logoColor=white)](https://github.com/tmux/tmux)
 
-<img src="./docs/images/demo.gif" alt="seatmate walking through a signup flow in Neovim" />
+https://github.com/user-attachments/assets/568034a3-ba51-4a9a-9a8c-1e310b28e5d7
 
 </div>
 
