@@ -298,9 +298,19 @@ cmd_connect() {
 		die "no pane in this window runs the nvim behind NV_SOCKET"
 	fi
 
+	# A backend may also take a pane named by the user that is not in the window's list (mux_pane_line). Without the
+	# list (it failed and printed why), the named pane alone is still tried.
+	local panes
+	panes=$(mux_list_panes) || true
+	if [ -n "$want" ] && declare -F mux_pane_line >/dev/null &&
+		! awk -v w="$want" '$1 == w || $3 == w { f = 1 } END { exit !f }' <<<"$panes"; then
+		panes+=$'\n'$(mux_pane_line "$want") || true
+	fi
+
 	# Do not rely on the pane's command name: nvim may be started through a wrapper.
 	# A pane is a candidate when one of its processes has an nvim RPC socket.
 	while read -r pane pid idx cmd; do
+		[ -z "$pane" ] && continue
 		[ "$pane" = "$self" ] && continue
 		[ -n "$want" ] && [ "$pane" != "$want" ] && [ "$idx" != "$want" ] && continue
 		for p in $(descendants "$pid"); do
@@ -309,9 +319,12 @@ cmd_connect() {
 				break
 			fi
 		done
-	done < <(mux_list_panes)
+	done <<<"$panes"
 
 	if [ ${#found[@]} -eq 0 ]; then
+		if [ -n "$want" ]; then
+			die "no nvim found in pane $want"
+		fi
 		die "no nvim found in the other panes of this window. Open nvim in a pane next to the agent, or set NV_SOCKET"
 	fi
 	if [ ${#found[@]} -gt 1 ]; then
