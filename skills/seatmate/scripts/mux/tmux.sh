@@ -14,6 +14,11 @@
 #                              send text as typed, without interpreting key names
 #   mux_capture <pane>         print what the pane currently shows
 #   mux_show_pane_numbers      briefly show pane numbers on screen so the user can tell panes apart
+#
+# A backend may also define:
+#   mux_pane_line <pane>       the line mux_list_panes prints, for a pane outside that list. `seatmate-nv setup '<pane>'`
+#                              uses it when the named pane is not in the list (herdr-app, whose agent terminal may be
+#                              shown in no tab)
 
 mux_detect() {
 	[ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ]
