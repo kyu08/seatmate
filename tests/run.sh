@@ -232,8 +232,8 @@ check "instructions.md links to the examples" "$(cat "$SEATMATE_CONFIG_DIR/instr
 # docs/config/config.yaml lists the defaults; it must say the same as seatmate-nv
 mkdir -p "$WORK/defaults" && cp "$ROOT/docs/config/config.yaml" "$ROOT/docs/config/instructions.md" "$WORK/defaults/"
 out=$(SEATMATE_CONFIG_DIR="$WORK/defaults" NV_NAVIGATION='' NV_KEY_DELAY='' NV_TYPE_DELAY='' "$NV" actions)
-check "docs/config/config.yaml matches the defaults" "$out" "navigation: direct, typing_speed: fast (key_delay 0.04, type_delay 0.015), overview: false"
-check "defaults without the file" "$(SEATMATE_CONFIG_DIR="$WORK/empty" NV_NAVIGATION='' NV_KEY_DELAY='' NV_TYPE_DELAY='' "$NV" actions)" "navigation: direct, typing_speed: fast (key_delay 0.04, type_delay 0.015), overview: false"
+check "docs/config/config.yaml matches the defaults" "$out" "navigation: direct, typing_speed: fast (key_delay 0.04, type_delay 0), overview: false"
+check "defaults without the file" "$(SEATMATE_CONFIG_DIR="$WORK/empty" NV_NAVIGATION='' NV_KEY_DELAY='' NV_TYPE_DELAY='' "$NV" actions)" "navigation: direct, typing_speed: fast (key_delay 0.04, type_delay 0), overview: false"
 out=$("$NV" actions)
 if [[ "$out" == *"created:"* ]]; then fail "actions creates the file only once" "$out"; else pass "actions creates the file only once"; fi
 "$NV" actions-save 'find_file: <leader>ff' >/dev/null

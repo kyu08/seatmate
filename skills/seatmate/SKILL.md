@@ -28,7 +28,7 @@ Run `seatmate-nv help` for the full list. The ones used most:
 - `seatmate-nv annotate '<from>-<to>:<note>'...`: clears the previous step's annotations, marks each range with its own bracket in the sign column, draws each note as a numbered callout box under the last line of its range, scrolls the view so it is all visible (the cursor stays where it is, so a following `go` still jumps from the same word), prints the state
 - `seatmate-nv goto '<path>' ['<line>']`: open a file at a line with `:edit +<line> <path>` in one go, then `zz`. The default way to move (see "Moving")
 - `seatmate-nv open '<query>' '<expected path>'`: open a file through the user's picker in one call, with `navigation: human` (see "Moving")
-- `seatmate-nv keys '<keys>'` / `seatmate-nv type '<text>'`: send keys in Vim notation / type text literally, one character at a time
+- `seatmate-nv keys '<keys>'` / `seatmate-nv type '<text>'`: send keys in Vim notation / type text literally (in one go by default; one character at a time with typing_speed normal or slow)
 - `seatmate-nv state`: file, line, word under cursor, visible lines, mode, open picker, LSP clients, and `floats` (text of notification and other non-picker floats)
 - `seatmate-nv screen`: what the pane shows (picker candidates, hover contents, error messages)
 - `seatmate-nv wait '<cond>'`: `picker`, `no-picker`, `float`, `lsp`, `file:<substr>`, `line:<n>`, `cword:<word>`
