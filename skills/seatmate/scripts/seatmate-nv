@@ -75,7 +75,7 @@ TYPING_SPEED="${NV_TYPING_SPEED:-$(config_word typing_speed)}"
 case "${TYPING_SPEED:-fast}" in
 slow) default_key_delay=0.3 default_type_delay=0.12 ;;
 normal) default_key_delay=0.15 default_type_delay=0.06 ;;
-*) default_key_delay=0.04 default_type_delay=0.015 ;;
+*) default_key_delay=0.04 default_type_delay=0 ;;
 esac
 # overview: whether the tour opens with step 0 (the overview float) before step 1. Off by default: composing it delays
 # the first thing the user sees. The agent reads the value from `actions` / `setup`.
@@ -132,7 +132,7 @@ moving (all print the resulting state as JSON)
                           the query, check that the selected candidate contains <expected path>, then <CR>. On a
                           mismatch it prints the selection and the screen and leaves the picker open (exit 1)
   keys '<keys>'...        send keys in Vim notation (<leader>, <CR>, <Esc>, <C-o>, <Down>...)
-  type '<text>'           type text one character at a time, literally (picker queries)
+  type '<text>'           type text literally (picker queries); in one go unless type_delay is above 0
   reset                   close floats and pickers, return to normal mode
 
 showing
@@ -430,6 +430,12 @@ send_keys() {
 
 type_text() {
 	local s=$1 i=0
+	# With no delay between characters, send the text in one go. Each send starts a process (nvim --remote-send,
+	# tmux send-keys, herdr), about 30ms, so a 40-character query typed one character at a time took over a second
+	if awk "BEGIN{exit !($TYPE_DELAY <= 0)}"; then
+		[ -z "$s" ] || mux_send_literal "$PANE" "$s"
+		return
+	fi
 	while [ "$i" -lt "${#s}" ]; do
 		mux_send_literal "$PANE" "${s:$i:1}"
 		i=$((i + 1))

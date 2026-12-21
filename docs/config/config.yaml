@@ -22,7 +22,7 @@ overview: false
 
 # How fast keys are typed: fast | normal | slow.
 #   typing_speed   key_delay   type_delay
-#   fast           0.04        0.015
+#   fast           0.04        0 (types the text in one go)
 #   normal         0.15        0.06
 #   slow           0.3         0.12
 typing_speed: fast
@@ -31,7 +31,7 @@ typing_speed: fast
 # type_delay: seconds between typed characters (a search or a picker query).
 # A number here wins over typing_speed. Unset by default, so typing_speed decides.
 # key_delay: 0.04
-# type_delay: 0.015
+# type_delay: 0
 
 # With navigation: human, seatmate builds a table of the keys it moves with from your keymaps, one entry per action
 # (find_file, definition, references, implementations, hover, ...; see "Action table" in skills/seatmate/SKILL.md).
